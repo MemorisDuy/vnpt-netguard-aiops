@@ -1,4 +1,4 @@
-"""Generate anonymous, reproducible Ericsson counters and optional coordinates."""
+"""Generate anonymous, reproducible Ericsson counters and cell coordinates."""
 
 import argparse
 import csv
@@ -14,45 +14,69 @@ WEEK = timedelta(weeks=1)
 TRAIN_START = START + 12 * WEEK
 VALIDATION_START = START + 13 * WEEK
 TEST_START = START + 14 * WEEK
+HOURS = 15 * 7 * 24 - 1
+
+# Each province has two sites and three sectors per site. The first and second
+# Can Tho sites are deliberately close so their joint incidents form a cluster.
+SITES = [
+    ("Can Tho", "CTO", "SIM-01", "SMA", 10.0450, 105.7460),
+    ("Can Tho", "CTO", "SIM-02", "CTO", 10.0530, 105.7500),
+    ("Ben Tre", "BTE", "SIM-03", "SMB", 10.2410, 106.3750),
+    ("Ben Tre", "BTE", "SIM-04", "BTE", 10.2470, 106.3820),
+    ("An Giang", "AGG", "SIM-05", "AGG", 10.3800, 105.4350),
+    ("An Giang", "AGG", "SIM-06", "AGG", 10.3860, 105.4420),
+    ("Ho Chi Minh City", "HCM", "SIM-07", "HCM", 10.7760, 106.7000),
+    ("Ho Chi Minh City", "HCM", "SIM-08", "HCM", 10.7820, 106.7070),
+]
+
+
+def _incident(week, hour_of_week, site, sector):
+    """Return whether the cell is in an 8-hour A4 incident (06:00–14:00)."""
+    if week < 12:
+        return False
+    # Keep the established Sunday 15:00–22:00 fixture stable for downstream tests.
+    if hour_of_week in range(159, 167):
+        return (site, sector) in {(0, 11), (2, 11)}
+    day, hour = divmod(hour_of_week, 24)
+    # One province-spanning episode and one smaller follow-up per scored split.
+    # Each event lasts eight consecutive hours, within the 06:00–22:00 window.
+    weekday_event = day == 0 or (day == 1 and site == 0 and sector == 11)
+    return weekday_event and 6 <= hour < 14 and sector in (11, 12, 13)
 
 
 def generate(raw_path, coordinates_path=None):
     rng = Random(462)
     cells = []
-    for site in range(4):
-        province = "SIM_A" if site < 2 else "SIM_B"
-        code = "SMA" if site < 2 else "SMB"
+    for site, (province, province_code, node, suffix, lat, lon) in enumerate(SITES):
         for sector in range(11, 14):
-            node = f"SIM-{site + 1:02}-{code}"
-            name = f"SIM-{site + 1:02}-{sector}-{code}"
-            cells.append((province, node, name, 910000 + site, sector, site))
+            name = f"{node}-{sector}-{suffix}"
+            cells.append((province, province_code, node, name, 910000 + site, sector, site, lat, lon))
 
     with raw_path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file, lineterminator="\n")
         writer.writerow(HEADERS)
-        for offset in range(15 * 7 * 24 - 1):
+        for offset in range(HOURS):
             hour = START + timedelta(hours=offset)
             week, hour_of_week = divmod(offset, 168)
-            # Sunday 15:00–22:00 in each scored week. Earlier weeks are warm-up.
-            incident = week >= 12 and 159 <= hour_of_week <= 166
-            for index, (province, node, name, enodeb, sector, site) in enumerate(cells):
+            for index, (province, province_code, node, name, enodeb, sector, site, _, _) in enumerate(cells):
                 attempts = 1200 + hour.hour * 10 + rng.randrange(26)
-                volume = 320_000_000 if index == 1 else 54_000_000
-                if index == 2:
+                volume = 320_000_000 if sector == 12 else 54_000_000
+                if sector == 13:
                     volume = 7_000_000
                 volume += rng.randrange(100_000)
                 speed = 40
                 failures = 0
                 drop = 0
-                if incident and index in (0, 6):
+                incident = _incident(week, hour_of_week, site, sector)
+                if incident:
                     attempts = 30_000
                     failures = 2_000
                     drop = 180
-                if incident and index == 1:
+                if sector == 12 and incident:
                     volume = 26_000_000
-                if incident and index == 2:
+                if sector == 13 and incident:
                     volume = 110_000_000
-                if incident and index == 3:
+                if site == 0 and sector == 12 and incident:
                     speed = 4
                     volume = 90_000_000
                 dl = volume * 9 // 10
@@ -82,7 +106,7 @@ def generate(raw_path, coordinates_path=None):
                     "pmUeThpTimeDl": (dl - last_tti) // speed,
                 }
                 writer.writerow([
-                    "ERICSSON", province, "SIM", node, name, enodeb, sector,
+                    "ERICSSON", province, province_code, node, name, enodeb, sector,
                     hour.strftime("%d/%m/%Y %H:%M:%S"),
                     *(counters[column] if column in counters else rng.randrange(30, 250)
                       for column in HEADERS[8:]),
@@ -91,8 +115,8 @@ def generate(raw_path, coordinates_path=None):
         with coordinates_path.open("w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file, lineterminator="\n")
             writer.writerow(["cell_name", "latitude", "longitude"])
-            for _, _, name, _, _, site in cells:
-                writer.writerow([name, f"{10 + site * .003:.3f}", f"{106 + site * .003:.3f}"])
+            for _, _, _, name, _, _, _, lat, lon in cells:
+                writer.writerow([name, f"{lat:.6f}", f"{lon:.6f}"])
 
 
 if __name__ == "__main__":
