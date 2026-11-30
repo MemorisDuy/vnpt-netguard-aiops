@@ -68,4 +68,22 @@ router.get('/vnpt-cell-health', analyticsController.getVnptCellHealth);
  */
 router.post('/evaluate-vnpt-cell', analyticsController.evaluateVnptCellRule);
 
+/**
+ * ------------------------------------------------------------------------------
+ * 7. TUYẾN ĐƯỜNG: TRUY XUẤT CHUỖI LỊCH SỬ KPI 12 GIỜ THEO CELL
+ * ------------------------------------------------------------------------------
+ * Endpoint: GET /api/analytics/cell-history/:cellName?hours=12
+ * Mô tả: Trả về chuỗi KPI theo giờ phục vụ biểu đồ xu hướng và mô hình LSTM A4.
+ */
+router.get('/cell-history/:cellName', analyticsController.getCellHistory);
+
+/**
+ * ------------------------------------------------------------------------------
+ * 8. TUYẾN ĐƯỜNG: AI GATEWAY DỰ BÁO NGUY CƠ SUY GIẢM CELL 4G LTE
+ * ------------------------------------------------------------------------------
+ * Endpoint: POST /api/analytics/predict-cell
+ * Mô tả: Chuyển tiếp sang AI Service (/predict/vnpt-cell), tự động dự phòng rule-base khi AI offline.
+ */
+router.post('/predict-cell', analyticsController.predictCellRisk);
+
 module.exports = router;
