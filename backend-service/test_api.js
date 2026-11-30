@@ -207,6 +207,93 @@ async function runTests() {
             'POST /api/analytics/evaluate-vnpt-cell bat loi 400 khi thieu cssr va service_drop_all'
         );
 
+        // Test 10: Kiem tra bat loi 400 khi cellName qua ngan (< 3 ky tu)
+        const res10 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/analytics/cell-history/AB',
+            method: 'GET'
+        });
+        assert(
+            res10.statusCode === 400 &&
+            res10.body.status === 'error',
+            'GET /api/analytics/cell-history/:cellName bat loi 400 khi cellName khong hop le'
+        );
+
+        // Test 11: Kiem tra bat loi 400 khi tham so hours vuot nguong 72
+        const res11 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/analytics/cell-history/SIM-01-11-SMA?hours=200',
+            method: 'GET'
+        });
+        assert(
+            res11.statusCode === 400 &&
+            res11.body.status === 'error',
+            'GET /api/analytics/cell-history/:cellName bat loi 400 khi hours > 72'
+        );
+
+        // Test 12: Du bao Cell binh thuong qua AI Gateway (POST /api/analytics/predict-cell)
+        const res12 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/analytics/predict-cell',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        }, { cell_name: 'SIM-01-13-SMA', traffic_gb: 3.6, cssr: 99.4, service_drop_all: 0.4 });
+        assert(
+            res12.statusCode === 200 &&
+            res12.body.prediction.is_anomaly === false &&
+            res12.body.prediction.a1_rule_group === 'NORMAL',
+            'POST /api/analytics/predict-cell voi KPI on dinh tra ve NORMAL'
+        );
+
+        // Test 13: Du bao Cell suy giam nhom Van hanh (A1_rule_vh)
+        const res13 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/analytics/predict-cell',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        }, { cell_name: 'SIM-01-11-SMA', traffic_gb: 5.8, cssr: 90.8, service_drop_all: 6.7 });
+        assert(
+            res13.statusCode === 200 &&
+            res13.body.prediction.is_anomaly === true &&
+            res13.body.prediction.a1_rule_group === 'A1_rule_vh' &&
+            res13.body.prediction.department === 'Phòng Vận hành',
+            'POST /api/analytics/predict-cell phat hien dung A1_rule_vh (Phong Van hanh)'
+        );
+
+        // Test 14: Du bao Cell suy giam nhom Ky thuat (A1_rule_kt)
+        const res14 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/analytics/predict-cell',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        }, { cell_name: 'SIM-02-12-CTO', traffic_gb: 4.4, cssr: 98.0, service_drop_all: 1.3, traffic_percent_hour: 480 });
+        assert(
+            res14.statusCode === 200 &&
+            res14.body.prediction.is_anomaly === true &&
+            res14.body.prediction.a1_rule_group === 'A1_rule_kt' &&
+            res14.body.prediction.department === 'Phòng Kỹ thuật',
+            'POST /api/analytics/predict-cell phat hien dung A1_rule_kt (Phong Ky thuat)'
+        );
+
+        // Test 15: Bat loi 400 khi thieu tham so predict-cell
+        const res15 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/analytics/predict-cell',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        }, { cell_name: 'SIM-01-11-SMA' });
+        assert(
+            res15.statusCode === 400 &&
+            res15.body.status === 'error',
+            'POST /api/analytics/predict-cell bat loi 400 khi thieu chi so KPI bat buoc'
+        );
+
     } catch (err) {
         console.error('[LOI TRONG QUA TRINH TEST]:', err.message);
     } finally {

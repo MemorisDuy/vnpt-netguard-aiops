@@ -425,17 +425,73 @@ const getVnptCellHealth = async (req, res) => {
 };
 
 /**
+ * Hàm dùng chung: Đánh giá 5 luật Anomaly Tầng 1 theo quy chuẩn VNPT NET
+ */
+function evaluateVnptRules(trafficVal, cssrVal, dropVal, trafficPctVal, thputPctVal) {
+    const triggeredAnomalies = [];
+
+    // Anomaly 1: Chỉ số thiết lập cuộc gọi cssr (%) - Nhóm Vận hành
+    const isAnomaly1 =
+        (trafficVal > 5 && cssrVal < 95) ||
+        (trafficVal >= 1 && trafficVal <= 5 && cssrVal < 95) ||
+        (trafficVal >= 0.1 && trafficVal < 1 && cssrVal < 90) ||
+        (trafficVal < 0.1 && cssrVal < 75);
+    if (isAnomaly1) {
+        triggeredAnomalies.push({ code: 'Anomaly1', kpi: 'cssr', group: 'A1_rule_vh' });
+    }
+
+    // Anomaly 2: Chỉ số rớt cuộc gọi service_drop_all (%) - Nhóm Vận hành
+    const isAnomaly2 =
+        (trafficVal > 5 && dropVal > 5) ||
+        (trafficVal >= 1 && trafficVal <= 5 && dropVal > 5) ||
+        (trafficVal >= 0.1 && trafficVal < 1 && dropVal > 10) ||
+        (trafficVal < 0.1 && dropVal > 20);
+    if (isAnomaly2) {
+        triggeredAnomalies.push({ code: 'Anomaly2', kpi: 'service_drop_all', group: 'A1_rule_vh' });
+    }
+
+    // Anomaly 3: Lưu lượng suy giảm bất thường (Traffic down) - Nhóm Vận hành
+    const isAnomaly3 =
+        (trafficVal > 7 && trafficPctVal < 10) ||
+        (trafficVal >= 3 && trafficVal <= 7 && trafficPctVal < 10) ||
+        (trafficVal >= 1 && trafficVal < 3 && trafficPctVal < 5);
+    if (isAnomaly3) {
+        triggeredAnomalies.push({ code: 'Anomaly3', kpi: 'traffic_down', group: 'A1_rule_vh' });
+    }
+
+    // Anomaly 4: Lưu lượng tăng cao bất thường (Traffic up) - Nhóm Kỹ thuật
+    const isAnomaly4 =
+        (trafficVal > 3 && trafficPctVal > 450) ||
+        (trafficVal >= 0.5 && trafficVal <= 3 && trafficPctVal > 450) ||
+        (trafficVal < 0.5 && trafficPctVal > 1000);
+    if (isAnomaly4) {
+        triggeredAnomalies.push({ code: 'Anomaly4', kpi: 'traffic_up', group: 'A1_rule_kt' });
+    }
+
+    // Anomaly 5: Thông lượng tải xuống người dùng suy giảm - Nhóm Kỹ thuật
+    const isAnomaly5 =
+        (trafficVal > 10 && thputPctVal < 30) ||
+        (trafficVal >= 5 && trafficVal <= 10 && thputPctVal < 30) ||
+        (trafficVal >= 2 && trafficVal < 5 && thputPctVal < 20) ||
+        (trafficVal >= 1 && trafficVal < 2 && thputPctVal < 10) ||
+        (trafficVal < 1 && thputPctVal < 5);
+    if (isAnomaly5) {
+        triggeredAnomalies.push({ code: 'Anomaly5', kpi: 'user_dl_avg_thput', group: 'A1_rule_kt' });
+    }
+
+    const isAnomaly = triggeredAnomalies.length > 0;
+    const hasVh = triggeredAnomalies.some((a) => a.group === 'A1_rule_vh');
+    const hasKt = triggeredAnomalies.some((a) => a.group === 'A1_rule_kt');
+    const a1RuleGroup = hasVh ? 'A1_rule_vh' : (hasKt ? 'A1_rule_kt' : 'NORMAL');
+
+    return { isAnomaly, a1RuleGroup, triggeredAnomalies };
+}
+
+/**
  * ==============================================================================
  * CHỨC NĂNG 6: ĐÁNH GIÁ RULE-BASE TẦNG 1 CHO 1 CELL THEO QUY CHUẨN VNPT NET
  * ==============================================================================
  * Tuyến đường (Route): POST /api/analytics/evaluate-vnpt-cell
- * Body JSON: { traffic_gb, cssr, service_drop_all, traffic_percent_hour, user_dl_avg_thput_percent_hour }
- * Nghiệp vụ (Business Logic - Khớp 100% file KPI Main của VNPT NET):
- * - Anomaly 1 (cssr - Vận hành): Lưu lượng >5GB (<95%), 1-5GB (<95%), 0.1-1GB (<90%), <0.1GB (<75%).
- * - Anomaly 2 (service_drop_all - Vận hành): >5GB (>5%), 1-5GB (>5%), 0.1-1GB (>10%), <0.1GB (>20%).
- * - Anomaly 3 (Traffic down - Vận hành): >7GB (<10%), 3-7GB (<10%), 1-3GB (<5%).
- * - Anomaly 4 (Traffic up - Kỹ thuật): >3GB (>450%), 0.5-3GB (>450%), <0.5GB (>1000%).
- * - Anomaly 5 (Throughput down - Kỹ thuật): >10GB (<30%), 5-10GB (<30%), 2-5GB (<20%), 1-2GB (<10%), <1GB (<5%).
  */
 const evaluateVnptCellRule = async (req, res) => {
     try {
@@ -471,61 +527,9 @@ const evaluateVnptCellRule = async (req, res) => {
             });
         }
 
-        const triggeredAnomalies = [];
-
-        // Kiểm tra Anomaly 1: Chỉ số thiết lập cuộc gọi cssr (%) - Nhóm Vận hành
-        const isAnomaly1 =
-            (trafficVal > 5 && cssrVal < 95) ||
-            (trafficVal >= 1 && trafficVal <= 5 && cssrVal < 95) ||
-            (trafficVal >= 0.1 && trafficVal < 1 && cssrVal < 90) ||
-            (trafficVal < 0.1 && cssrVal < 75);
-        if (isAnomaly1) {
-            triggeredAnomalies.push({ code: 'Anomaly1', kpi: 'cssr', group: 'A1_rule_vh' });
-        }
-
-        // Kiểm tra Anomaly 2: Chỉ số rớt cuộc gọi service_drop_all (%) - Nhóm Vận hành
-        const isAnomaly2 =
-            (trafficVal > 5 && dropVal > 5) ||
-            (trafficVal >= 1 && trafficVal <= 5 && dropVal > 5) ||
-            (trafficVal >= 0.1 && trafficVal < 1 && dropVal > 10) ||
-            (trafficVal < 0.1 && dropVal > 20);
-        if (isAnomaly2) {
-            triggeredAnomalies.push({ code: 'Anomaly2', kpi: 'service_drop_all', group: 'A1_rule_vh' });
-        }
-
-        // Kiểm tra Anomaly 3: Lưu lượng suy giảm bất thường (Traffic down) - Nhóm Vận hành
-        const isAnomaly3 =
-            (trafficVal > 7 && trafficPctVal < 10) ||
-            (trafficVal >= 3 && trafficVal <= 7 && trafficPctVal < 10) ||
-            (trafficVal >= 1 && trafficVal < 3 && trafficPctVal < 5);
-        if (isAnomaly3) {
-            triggeredAnomalies.push({ code: 'Anomaly3', kpi: 'traffic_down', group: 'A1_rule_vh' });
-        }
-
-        // Kiểm tra Anomaly 4: Lưu lượng tăng cao bất thường (Traffic up) - Nhóm Kỹ thuật
-        const isAnomaly4 =
-            (trafficVal > 3 && trafficPctVal > 450) ||
-            (trafficVal >= 0.5 && trafficVal <= 3 && trafficPctVal > 450) ||
-            (trafficVal < 0.5 && trafficPctVal > 1000);
-        if (isAnomaly4) {
-            triggeredAnomalies.push({ code: 'Anomaly4', kpi: 'traffic_up', group: 'A1_rule_kt' });
-        }
-
-        // Kiểm tra Anomaly 5: Thông lượng tải xuống người dùng suy giảm - Nhóm Kỹ thuật
-        const isAnomaly5 =
-            (trafficVal > 10 && thputPctVal < 30) ||
-            (trafficVal >= 5 && trafficVal <= 10 && thputPctVal < 30) ||
-            (trafficVal >= 2 && trafficVal < 5 && thputPctVal < 20) ||
-            (trafficVal >= 1 && trafficVal < 2 && thputPctVal < 10) ||
-            (trafficVal < 1 && thputPctVal < 5);
-        if (isAnomaly5) {
-            triggeredAnomalies.push({ code: 'Anomaly5', kpi: 'user_dl_avg_thput', group: 'A1_rule_kt' });
-        }
-
-        const isAnomaly = triggeredAnomalies.length > 0;
-        const hasVh = triggeredAnomalies.some((a) => a.group === 'A1_rule_vh');
-        const hasKt = triggeredAnomalies.some((a) => a.group === 'A1_rule_kt');
-        const a1RuleGroup = hasVh ? 'A1_rule_vh' : (hasKt ? 'A1_rule_kt' : 'NORMAL');
+        const { isAnomaly, a1RuleGroup, triggeredAnomalies } = evaluateVnptRules(
+            trafficVal, cssrVal, dropVal, trafficPctVal, thputPctVal
+        );
 
         return res.status(200).json({
             status: 'success',
@@ -548,6 +552,213 @@ const evaluateVnptCellRule = async (req, res) => {
     }
 };
 
+/**
+ * ==============================================================================
+ * CHỨC NĂNG 7: TRUY XUẤT CHUỖI LỊCH SỬ KPI 12 GIỜ THEO CELL
+ * ==============================================================================
+ * Tuyến đường (Route): GET /api/analytics/cell-history/:cellName?hours=12
+ */
+const getCellHistory = async (req, res) => {
+    try {
+        const rawCellName = (req.params.cellName || '').trim();
+        if (!rawCellName || rawCellName.length < 3 || rawCellName.length > 60) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Mã Cell (cellName) không hợp lệ (từ 3 đến 60 ký tự)'
+            });
+        }
+
+        const parsedHours = parseInt(req.query.hours || '12', 10);
+        if (isNaN(parsedHours) || parsedHours <= 0 || parsedHours > 72) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tham số hours phải là số nguyên trong khoảng 1 đến 72'
+            });
+        }
+
+        const query = `
+            SELECT
+                cell_name,
+                sta_datetime,
+                cssr,
+                service_drop_all,
+                traffic_gb,
+                traffic_percent_hour,
+                user_dl_avg_thput,
+                user_dl_avg_thput_percent_hour,
+                a1_rule_group,
+                a4_flags,
+                is_anomaly
+            FROM cell_kpi_history
+            WHERE cell_name = $1
+            ORDER BY sta_datetime DESC
+            LIMIT $2;
+        `;
+
+        const result = await db.query(query, [rawCellName, parsedHours]);
+        const chronological = [...result.rows].reverse();
+
+        return res.status(200).json({
+            status: 'success',
+            message: `Lấy lịch sử KPI ${chronological.length} giờ gần nhất cho Cell ${rawCellName} thành công`,
+            cell_name: rawCellName,
+            hours_requested: parsedHours,
+            total_records: chronological.length,
+            data: chronological
+        });
+    } catch (error) {
+        console.error('[ANALYTICS ERROR getCellHistory]:', error.message);
+        return res.status(500).json({
+            status: 'error',
+            message: 'Lỗi truy vấn lịch sử KPI theo Cell',
+            details: error.message
+        });
+    }
+};
+
+/**
+ * ==============================================================================
+ * CHỨC NĂNG 8: AI GATEWAY DỰ BÁO NGUY CƠ SUY GIẢM CELL VNPT (FASTAPI + FALLBACK)
+ * ==============================================================================
+ * Tuyến đường (Route): POST /api/analytics/predict-cell
+ */
+const predictCellRisk = async (req, res) => {
+    try {
+        const {
+            cell_name = 'UNKNOWN_CELL',
+            traffic_gb,
+            cssr,
+            service_drop_all,
+            traffic_percent_hour = 100,
+            user_dl_avg_thput = 40,
+            user_dl_avg_thput_percent_hour = 100,
+            history_12h = []
+        } = req.body;
+
+        if (traffic_gb === undefined || cssr === undefined || service_drop_all === undefined) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Vui lòng cung cấp đầy đủ các chỉ số bắt buộc: traffic_gb, cssr, service_drop_all'
+            });
+        }
+
+        const trafficVal = parseFloat(traffic_gb);
+        const cssrVal = parseFloat(cssr);
+        const dropVal = parseFloat(service_drop_all);
+        const trafficPctVal = parseFloat(traffic_percent_hour);
+        const thputVal = parseFloat(user_dl_avg_thput);
+        const thputPctVal = parseFloat(user_dl_avg_thput_percent_hour);
+
+        if (
+            isNaN(trafficVal) || isNaN(cssrVal) || isNaN(dropVal) ||
+            isNaN(trafficPctVal) || isNaN(thputVal) || isNaN(thputPctVal) ||
+            trafficVal < 0 || cssrVal < 0 || cssrVal > 100 ||
+            dropVal < 0 || dropVal > 100 || thputVal < 0
+        ) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Chỉ số KPI Cell không hợp lệ (traffic_gb >= 0, 0 <= cssr <= 100, 0 <= service_drop_all <= 100)'
+            });
+        }
+
+        const payload = {
+            cell_name: String(cell_name).trim() || 'UNKNOWN_CELL',
+            traffic_gb: trafficVal,
+            cssr: cssrVal,
+            service_drop_all: dropVal,
+            traffic_percent_hour: trafficPctVal,
+            user_dl_avg_thput: thputVal,
+            user_dl_avg_thput_percent_hour: thputPctVal,
+            history_12h: Array.isArray(history_12h) ? history_12h : []
+        };
+
+        const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+        let dataSource = 'VNPT_AI_Gateway_FastAPI';
+        let aiResult = null;
+
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+            const aiResponse = await fetch(`${aiServiceUrl}/predict/vnpt-cell`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+                signal: controller.signal
+            });
+
+            clearTimeout(timeoutId);
+
+            if (aiResponse.ok) {
+                aiResult = await aiResponse.json();
+            } else {
+                throw new Error(`AI Service trả về mã trạng thái ${aiResponse.status}`);
+            }
+        } catch (callError) {
+            dataSource = 'Fallback_VNPT_Rule_Engine';
+            const { isAnomaly, a1RuleGroup, triggeredAnomalies } = evaluateVnptRules(
+                trafficVal, cssrVal, dropVal, trafficPctVal, thputPctVal
+            );
+            const probability = isAnomaly
+                ? Math.min(0.96, 0.72 + triggeredAnomalies.length * 0.08)
+                : 0.12;
+            aiResult = {
+                is_anomaly: isAnomaly,
+                a1_rule_group: a1RuleGroup,
+                risk_probability: probability,
+                risk_level: isAnomaly ? 'HIGH' : 'LOW',
+                triggered_anomalies: triggeredAnomalies
+            };
+        }
+
+        const group = aiResult.a1_rule_group || 'NORMAL';
+        const probability = typeof aiResult.risk_probability === 'number'
+            ? aiResult.risk_probability
+            : (aiResult.is_anomaly ? 0.85 : 0.15);
+
+        let department = 'Ổn định';
+        let riskLevelVn = 'An toàn';
+        let recommendation = 'Cell vận hành bình thường, tiếp tục giám sát chu kỳ theo giờ.';
+
+        if (group === 'A1_rule_vh') {
+            department = 'Phòng Vận hành';
+            riskLevelVn = 'Nguy cơ suy giảm cao (Vận hành)';
+            recommendation = 'Kiểm tra ngay tỷ lệ thiết lập cuộc gọi (CSSR), tỷ lệ rớt kết nối (Drop) và cảnh báo vùng phủ vô tuyến tại trạm.';
+        } else if (group === 'A1_rule_kt') {
+            department = 'Phòng Kỹ thuật';
+            riskLevelVn = 'Nguy cơ suy giảm (Kỹ thuật)';
+            recommendation = 'Kiểm tra nghẽn lưu lượng giờ cao điểm, suy giảm thông lượng người dùng (Throughput) và tối ưu tham số cân bằng tải.';
+        }
+
+        return res.status(200).json({
+            status: 'success',
+            message: 'Dự báo nguy cơ suy giảm Cell 4G LTE thành công',
+            data_source: dataSource,
+            cell_name: payload.cell_name,
+            input_kpi: payload,
+            prediction: {
+                is_anomaly: Boolean(aiResult.is_anomaly),
+                a1_rule_group: group,
+                department,
+                risk_level: aiResult.risk_level || (aiResult.is_anomaly ? 'HIGH' : 'LOW'),
+                risk_level_vn: riskLevelVn,
+                risk_probability: Number(probability.toFixed(4)),
+                risk_percent: `${(probability * 100).toFixed(1)}%`,
+                triggered_anomalies: aiResult.triggered_anomalies || [],
+                recommendation
+            },
+            evaluated_at: new Date().toISOString()
+        });
+    } catch (error) {
+        console.error('[ANALYTICS ERROR predictCellRisk]:', error.message);
+        return res.status(500).json({
+            status: 'error',
+            message: 'Đã xảy ra lỗi khi dự báo nguy cơ suy giảm Cell',
+            details: error.message
+        });
+    }
+};
+
 // Xuất các hàm điều khiển để router sử dụng
 module.exports = {
     getNetworkHealth,
@@ -555,5 +766,7 @@ module.exports = {
     predictRisk,
     getTopRiskStations,
     getVnptCellHealth,
-    evaluateVnptCellRule
+    evaluateVnptCellRule,
+    getCellHistory,
+    predictCellRisk
 };

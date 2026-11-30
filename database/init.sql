@@ -132,5 +132,103 @@ VALUES
 -- Trạm 3 tại An Giang (AGG): 4G-CPH070M-AGG (eNodeB 630724)
 ('4G-CPH070M-AGG', '4G-CPH070M11-AGG', 630724, 11, 'AN GIANG', 'AGG', 10.3864, 105.4352, 88.5, 8.2, 2.4, 92.0, 21.0, 60.0, 'A1_rule_vh', ARRAY['A4_erabrelabnormal'], TRUE),
 ('4G-CPH070M-AGG', '4G-CPH070M12-AGG', 630724, 12, 'AN GIANG', 'AGG', 10.3880, 105.4375, 99.2, 0.6, 3.1, 101.0, 46.5, 99.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
-('4G-CPH070M-AGG', '4G-CPH070M13-AGG', 630724, 13, 'AN GIANG', 'AGG', 10.3845, 105.4328, 99.5, 0.5, 2.8, 97.0, 44.0, 96.0, 'NORMAL', ARRAY[]::TEXT[], FALSE)
+('4G-CPH070M-AGG', '4G-CPH070M13-AGG', 630724, 13, 'AN GIANG', 'AGG', 10.3845, 105.4328, 99.5, 0.5, 2.8, 97.0, 44.0, 96.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+
+-- ==============================================================================
+-- 6. ĐỒNG BỘ 24 CELL MÔ PHỎNG 4 TỈNH MIỀN NAM (CTO, BTE, AGG, HCM) TỪ PIPELINE ETL
+-- ==============================================================================
+-- Cần Thơ (CTO) - 2 trạm gần nhau (~0.96 km) phục vụ gom cụm suy giảm không gian
+('SIM-01', 'SIM-01-11-SMA', 910000, 11, 'CAN THO', 'CTO', 10.045000, 105.746000, 90.8, 6.7, 5.8, 95.0, 25.4, 68.0, 'A1_rule_vh', ARRAY['A4_rrcfailure', 'A4_erabrelabnormal'], TRUE),
+('SIM-01', 'SIM-01-12-SMA', 910000, 12, 'CAN THO', 'CTO', 10.045000, 105.746000, 93.2, 5.4, 4.9, 8.1, 18.2, 45.0, 'A1_rule_vh', ARRAY['A4_s1signallingfailure', 'A4_erabfailure'], TRUE),
+('SIM-01', 'SIM-01-13-SMA', 910000, 13, 'CAN THO', 'CTO', 10.045000, 105.746000, 99.4, 0.4, 3.6, 102.0, 46.5, 101.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-02', 'SIM-02-11-CTO', 910001, 11, 'CAN THO', 'CTO', 10.053000, 105.750000, 92.1, 5.9, 6.1, 90.0, 22.8, 61.0, 'A1_rule_vh', ARRAY['A4_rrcfailure'], TRUE),
+('SIM-02', 'SIM-02-12-CTO', 910001, 12, 'CAN THO', 'CTO', 10.053000, 105.750000, 98.0, 1.3, 4.4, 480.0, 16.5, 38.0, 'A1_rule_kt', ARRAY['A4_rrcincrease'], TRUE),
+('SIM-02', 'SIM-02-13-CTO', 910001, 13, 'CAN THO', 'CTO', 10.053000, 105.750000, 99.6, 0.3, 3.8, 99.5, 49.0, 103.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+
+-- Bến Tre (BTE) - 2 trạm
+('SIM-03', 'SIM-03-11-SMB', 910002, 11, 'BEN TRE', 'BTE', 10.241000, 106.375000, 91.5, 6.2, 4.7, 94.0, 26.0, 70.0, 'A1_rule_vh', ARRAY['A4_erabrelabnormal'], TRUE),
+('SIM-03', 'SIM-03-12-SMB', 910002, 12, 'BEN TRE', 'BTE', 10.241000, 106.375000, 99.1, 0.5, 5.1, 105.0, 44.0, 98.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-03', 'SIM-03-13-SMB', 910002, 13, 'BEN TRE', 'BTE', 10.241000, 106.375000, 99.5, 0.4, 3.2, 97.0, 47.0, 100.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-04', 'SIM-04-11-BTE', 910003, 11, 'BEN TRE', 'BTE', 10.247000, 106.382000, 98.2, 1.1, 4.8, 490.0, 14.2, 27.0, 'A1_rule_kt', ARRAY['A4_hoprepfailure'], TRUE),
+('SIM-04', 'SIM-04-12-BTE', 910003, 12, 'BEN TRE', 'BTE', 10.247000, 106.382000, 99.3, 0.5, 4.0, 100.0, 45.2, 99.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-04', 'SIM-04-13-BTE', 910003, 13, 'BEN TRE', 'BTE', 10.247000, 106.382000, 99.7, 0.2, 2.9, 96.5, 50.1, 104.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+
+-- An Giang (AGG) - 2 trạm
+('SIM-05', 'SIM-05-11-AGG', 910004, 11, 'AN GIANG', 'AGG', 10.380000, 105.435000, 89.4, 7.8, 3.5, 88.0, 20.5, 58.0, 'A1_rule_vh', ARRAY['A4_s1signallingfailure', 'A4_erabrelabnormal'], TRUE),
+('SIM-05', 'SIM-05-12-AGG', 910004, 12, 'AN GIANG', 'AGG', 10.380000, 105.435000, 99.0, 0.7, 3.8, 102.0, 43.0, 97.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-05', 'SIM-05-13-AGG', 910004, 13, 'AN GIANG', 'AGG', 10.380000, 105.435000, 99.4, 0.4, 2.7, 98.0, 46.8, 101.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-06', 'SIM-06-11-AGG', 910005, 11, 'AN GIANG', 'AGG', 10.386000, 105.442000, 99.2, 0.5, 4.1, 103.0, 48.0, 102.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-06', 'SIM-06-12-AGG', 910005, 12, 'AN GIANG', 'AGG', 10.386000, 105.442000, 97.9, 1.4, 6.3, 140.0, 12.8, 25.0, 'A1_rule_kt', ARRAY['A4_hoexefailure'], TRUE),
+('SIM-06', 'SIM-06-13-AGG', 910005, 13, 'AN GIANG', 'AGG', 10.386000, 105.442000, 99.6, 0.3, 3.0, 99.0, 47.5, 100.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+
+-- TP. Hồ Chí Minh (HCM) - 2 trạm
+('SIM-07', 'SIM-07-11-HCM', 910006, 11, 'TP. HO CHI MINH', 'HCM', 10.776000, 106.700000, 90.2, 7.1, 8.4, 86.0, 23.0, 62.0, 'A1_rule_vh', ARRAY['A4_rrcfailure', 'A4_s1signallingfailure'], TRUE),
+('SIM-07', 'SIM-07-12-HCM', 910006, 12, 'TP. HO CHI MINH', 'HCM', 10.776000, 106.700000, 97.4, 1.9, 9.2, 510.0, 15.0, 28.0, 'A1_rule_kt', ARRAY['A4_rrcincrease', 'A4_hoprepfailure'], TRUE),
+('SIM-07', 'SIM-07-13-HCM', 910006, 13, 'TP. HO CHI MINH', 'HCM', 10.776000, 106.700000, 99.5, 0.4, 6.8, 104.0, 51.0, 105.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-08', 'SIM-08-11-HCM', 910007, 11, 'TP. HO CHI MINH', 'HCM', 10.782000, 106.707000, 99.3, 0.5, 7.1, 101.5, 49.5, 103.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-08', 'SIM-08-12-HCM', 910007, 12, 'TP. HO CHI MINH', 'HCM', 10.782000, 106.707000, 99.1, 0.6, 6.5, 99.0, 47.2, 99.5, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-08', 'SIM-08-13-HCM', 910007, 13, 'TP. HO CHI MINH', 'HCM', 10.782000, 106.707000, 99.7, 0.3, 5.9, 98.0, 52.4, 106.0, 'NORMAL', ARRAY[]::TEXT[], FALSE)
 ON CONFLICT (cell_name) DO NOTHING;
+
+-- ==============================================================================
+-- 7. BẢNG LỊCH SỬ KPI 12 GIỜ THEO CELL (PHỤC VỤ MÔ HÌNH LSTM CHUỖI THỜI GIAN A4)
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS cell_kpi_history (
+    id SERIAL PRIMARY KEY,
+    cell_name VARCHAR(60) NOT NULL REFERENCES network_cells(cell_name) ON DELETE CASCADE,
+    sta_datetime TIMESTAMP NOT NULL,
+    cssr DOUBLE PRECISION NOT NULL,
+    service_drop_all DOUBLE PRECISION NOT NULL,
+    traffic_gb DOUBLE PRECISION NOT NULL,
+    traffic_percent_hour DOUBLE PRECISION DEFAULT 100.0,
+    user_dl_avg_thput DOUBLE PRECISION NOT NULL,
+    user_dl_avg_thput_percent_hour DOUBLE PRECISION DEFAULT 100.0,
+    a1_rule_group VARCHAR(30) DEFAULT 'NORMAL',
+    a4_flags TEXT[] DEFAULT '{}',
+    is_anomaly BOOLEAN DEFAULT FALSE,
+    UNIQUE (cell_name, sta_datetime)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cell_kpi_history_cell_time
+    ON cell_kpi_history (cell_name, sta_datetime DESC);
+
+-- Nạp chuỗi lịch sử 12 giờ mẫu cho Cell trọng điểm để kiểm thử API /cell-history/:cellName
+INSERT INTO cell_kpi_history (
+    cell_name, sta_datetime, cssr, service_drop_all, traffic_gb,
+    traffic_percent_hour, user_dl_avg_thput, user_dl_avg_thput_percent_hour,
+    a1_rule_group, a4_flags, is_anomaly
+)
+SELECT
+    'SIM-01-11-SMA',
+    NOW() - (g.h || ' hours')::INTERVAL,
+    CASE WHEN g.h <= 4 THEN 91.2 - (4 - g.h) * 0.2 ELSE 99.1 END,
+    CASE WHEN g.h <= 4 THEN 6.1 + (4 - g.h) * 0.3 ELSE 0.5 END,
+    5.8 + (g.h % 3) * 0.4,
+    CASE WHEN g.h <= 4 THEN 88.0 ELSE 101.0 END,
+    CASE WHEN g.h <= 4 THEN 24.5 ELSE 46.0 END,
+    CASE WHEN g.h <= 4 THEN 68.0 ELSE 100.0 END,
+    CASE WHEN g.h <= 4 THEN 'A1_rule_vh' ELSE 'NORMAL' END,
+    CASE WHEN g.h <= 4 THEN ARRAY['A4_rrcfailure', 'A4_erabrelabnormal'] ELSE ARRAY[]::TEXT[] END,
+    (g.h <= 4)
+FROM generate_series(1, 12) AS g(h)
+ON CONFLICT (cell_name, sta_datetime) DO NOTHING;
+
+INSERT INTO cell_kpi_history (
+    cell_name, sta_datetime, cssr, service_drop_all, traffic_gb,
+    traffic_percent_hour, user_dl_avg_thput, user_dl_avg_thput_percent_hour,
+    a1_rule_group, a4_flags, is_anomaly
+)
+SELECT
+    'SIM-07-11-HCM',
+    NOW() - (g.h || ' hours')::INTERVAL,
+    CASE WHEN g.h <= 3 THEN 90.2 ELSE 99.3 END,
+    CASE WHEN g.h <= 3 THEN 7.1 ELSE 0.4 END,
+    8.2 + (g.h % 2) * 0.5,
+    CASE WHEN g.h <= 3 THEN 86.0 ELSE 103.0 END,
+    CASE WHEN g.h <= 3 THEN 23.0 ELSE 49.0 END,
+    CASE WHEN g.h <= 3 THEN 62.0 ELSE 102.0 END,
+    CASE WHEN g.h <= 3 THEN 'A1_rule_vh' ELSE 'NORMAL' END,
+    CASE WHEN g.h <= 3 THEN ARRAY['A4_rrcfailure', 'A4_s1signallingfailure'] ELSE ARRAY[]::TEXT[] END,
+    (g.h <= 3)
+FROM generate_series(1, 12) AS g(h)
+ON CONFLICT (cell_name, sta_datetime) DO NOTHING;
