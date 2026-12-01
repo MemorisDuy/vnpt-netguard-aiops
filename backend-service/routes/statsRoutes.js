@@ -9,7 +9,7 @@ const express = require('express');
 const router = express.Router();
 
 // Import các hàm xử lý nghiệp vụ getHighRiskAreas và getNetworkSummary từ controller
-const { getHighRiskAreas, getNetworkSummary, getCellErrorStats } = require('../controllers/statsController');
+const { getHighRiskAreas, getNetworkSummary, getCellErrorStats, getA4Breakdown } = require('../controllers/statsController');
 
 /**
  * ------------------------------------------------------------------------------
@@ -54,4 +54,8 @@ module.exports = router;
  router.get('/cell-errors', getCellErrorStats);
 
  // Xuất đối tượng router để đăng ký vào ứng dụng Express tại server.js
+
+ // Thống kê 7 nguyên nhân gốc A4 (Tuần 5)
+router.get('/a4-breakdown', getA4Breakdown);
+
  module.exports = router;
