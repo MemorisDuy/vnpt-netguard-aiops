@@ -316,8 +316,76 @@ const getNetworkSummary = async (req, res) => {
  // XUẤT MODULE CONTROLLER ĐỂ ROUTER SỬ DỤNG
  // Giữ nguyên 2 hàm cũ và bổ sung hàm getCellErrorStats cho Mốc Tuần 4
  // ==============================================================================
+ /**
+ * GET /api/stats/a4-breakdown?province_code=CTO
+ * Thống kê Cell theo 7 cờ A4 đã được tính bởi pipeline ETL.
+ * Hướng xử lý NOC là đề xuất phân luồng ban đầu, cần xác minh trước khi can thiệp.
+ */
+const getA4Breakdown = async (req, res) => {
+    try {
+        const { province_code } = req.query;
+        if (province_code !== undefined && (
+            typeof province_code !== 'string' ||
+            !/^[A-Za-z0-9]{1,10}$/.test(province_code.trim())
+        )) {
+            return res.status(400).json({
+                status: 'error', message: 'Tham số province_code không hợp lệ'
+            });
+        }
+        const province = province_code === undefined
+            ? null : province_code.trim().toUpperCase();
+        const catalog = [
+            { flag: 'A4_rrcincrease', label: 'Tăng bất thường báo hiệu RRC', related_kpi: 'CSSR, Traffic', noc_action: 'Can thiệp cấu hình từ xa', recommendation: 'Kiểm tra tải, nghẽn tài nguyên và cấu hình RRC.' },
+            { flag: 'A4_rrcfailure', label: 'Lỗi thiết lập kết nối RRC', related_kpi: 'CSSR', noc_action: 'Can thiệp cấu hình từ xa', recommendation: 'Kiểm tra KPI RRC, cấu hình và tài nguyên vô tuyến; chuyển hiện trường nếu nghi lỗi vật lý.' },
+            { flag: 'A4_s1signallingfailure', label: 'Lỗi báo hiệu S1', related_kpi: 'CSSR', noc_action: 'Can thiệp cấu hình từ xa', recommendation: 'Kiểm tra báo hiệu S1, kết nối truyền dẫn và cấu hình mạng lõi.' },
+            { flag: 'A4_erabfailure', label: 'Lỗi thiết lập E-RAB', related_kpi: 'CSSR', noc_action: 'Can thiệp cấu hình từ xa', recommendation: 'Kiểm tra tài nguyên bearer, cấu hình và kết nối mạng lõi.' },
+            { flag: 'A4_erabrelabnormal', label: 'Giải phóng E-RAB bất thường', related_kpi: 'Service Drop All', noc_action: 'Kiểm tra hiện trường', recommendation: 'Kiểm tra từ xa trước; khảo sát vùng phủ, nhiễu hoặc thiết bị nếu lỗi kéo dài.' },
+            { flag: 'A4_hoprepfailure', label: 'Lỗi chuẩn bị chuyển giao', related_kpi: 'Handover', noc_action: 'Can thiệp cấu hình từ xa', recommendation: 'Kiểm tra quan hệ Cell lân cận và tham số chuẩn bị chuyển giao.' },
+            { flag: 'A4_hoexefailure', label: 'Lỗi thực hiện chuyển giao', related_kpi: 'Handover', noc_action: 'Kiểm tra hiện trường', recommendation: 'Kiểm tra cấu hình từ xa trước; khảo sát vùng phủ và chất lượng chuyển giao nếu cần.' }
+        ];
+        const query = `
+            WITH scoped_cells AS (
+                SELECT cell_name, a4_flags
+                FROM network_cells
+                WHERE ($1::text IS NULL OR UPPER(province_code) = $1)
+            ), expanded AS (
+                SELECT c.cell_name, f.flag
+                FROM scoped_cells c
+                CROSS JOIN LATERAL UNNEST(c.a4_flags) AS f(flag)
+                WHERE f.flag = ANY($2::text[])
+            ), counts AS (
+                SELECT flag, COUNT(DISTINCT cell_name)::int AS cell_count
+                FROM expanded GROUP BY flag
+            )
+            SELECT
+                (SELECT COUNT(DISTINCT cell_name)::int FROM scoped_cells) AS total_cells,
+                (SELECT COUNT(DISTINCT cell_name)::int FROM expanded) AS a4_error_cells,
+                COALESCE((SELECT jsonb_object_agg(flag, cell_count) FROM counts), '{}'::jsonb) AS flag_counts;
+        `;
+        const result = await db.query(query, [province, catalog.map(item => item.flag)]);
+        const row = result.rows[0];
+        const breakdown = catalog.map(item => ({
+            ...item, cell_count: Number(row.flag_counts[item.flag] || 0)
+        }));
+        return res.status(200).json({
+            status: 'success',
+            message: 'Thống kê nguyên nhân gốc A4 thành công',
+            filters: { province_code: province },
+            total_cells: Number(row.total_cells),
+            a4_error_cells: Number(row.a4_error_cells),
+            total_violations: breakdown.reduce((sum, item) => sum + item.cell_count, 0),
+            data: breakdown
+        });
+    } catch (error) {
+        console.error('[STATS ERROR getA4Breakdown]:', error.message);
+        return res.status(500).json({
+            status: 'error', message: 'Lỗi truy vấn thống kê nguyên nhân gốc A4'
+        });
+    }
+};
  module.exports = {
      getHighRiskAreas,
      getNetworkSummary,
-     getCellErrorStats
+     getCellErrorStats,
+     getA4Breakdown
  };

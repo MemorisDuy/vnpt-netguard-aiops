@@ -117,6 +117,7 @@ if (require.main === module) {
         console.log(`[ROUTE] Spatial GeoJSON:  http://localhost:${PORT}/api/spatial/stations-geojson`);
         console.log(`[ROUTE] Network Summary API: http://localhost:${PORT}/api/stats/summary`);
         console.log(`[ROUTE] Cell Error Stats API: http://localhost:${PORT}/api/stats/cell-errors`);
+        console.log(`[ROUTE] A4 Root Cause Stats API: http://localhost:${PORT}/api/stats/a4-breakdown`);
         console.log('====================================================');
     });
 }
