@@ -34,6 +34,11 @@ BASE_DIR = Path(__file__).resolve().parent
 MODEL_FILE = BASE_DIR / "model.pkl"
 DL_MODEL_FILE = BASE_DIR / "dl_model.pt"
 
+# Đường dẫn bộ model kép VNPT NET (được sinh ra từ train_vnpt_models.py)
+VNPT_MODEL_DIR = BASE_DIR / "models" / "vnpt"
+VNPT_XGB_A1_FILE = VNPT_MODEL_DIR / "xgboost_vnpt_a1.joblib"
+VNPT_LSTM_A4_FILE = VNPT_MODEL_DIR / "lstm_vnpt_a4.pt"
+
 PORT = 8000
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -67,6 +72,21 @@ class LSTMClassifier(nn.Module):
         last_output = self.dropout(last_output)
 
         return self.fc(last_output).squeeze(1)
+
+
+class VnptLSTMClassifier(nn.Module):
+    """Kiến trúc LSTM cho chuỗi thời gian 12 giờ KPI/Counter VNPT (khớp train_vnpt_models.py)."""
+
+    def __init__(self, n_features: int, hidden_size: int = 48):
+        super().__init__()
+        self.lstm = nn.LSTM(n_features, hidden_size, batch_first=True)
+        self.dropout = nn.Dropout(0.25)
+        self.output = nn.Linear(hidden_size, 1)
+
+    def forward(self, x):
+        # Lấy trạng thái ẩn ở bước thời gian cuối cùng (giờ thứ 12) để dự báo bất thường A4
+        sequence, _ = self.lstm(x)
+        return self.output(self.dropout(sequence[:, -1, :])).squeeze(1)
 
 
 # ==============================================================================
@@ -117,6 +137,28 @@ async def lifespan(_: FastAPI):
     dl_model.eval()
 
     artifacts["dl_model"] = dl_model
+
+    # Nạp thêm bộ model kép VNPT NET (XGBoost A1 + LSTM A4) nếu đã huấn luyện
+    if VNPT_XGB_A1_FILE.is_file() and VNPT_LSTM_A4_FILE.is_file():
+        artifacts["vnpt_xgb_a1"] = joblib.load(VNPT_XGB_A1_FILE)
+        # weights_only=False vì checkpoint lưu kèm bộ chuẩn hóa imputer và scaler của scikit-learn
+        vnpt_ckpt = torch.load(
+            VNPT_LSTM_A4_FILE,
+            map_location=DEVICE,
+            weights_only=False,
+        )
+        vnpt_lstm = VnptLSTMClassifier(n_features=len(vnpt_ckpt["features"])).to(DEVICE)
+        vnpt_lstm.load_state_dict(vnpt_ckpt["state_dict"])
+        vnpt_lstm.eval()
+        artifacts["vnpt_lstm_a4"] = {
+            "model": vnpt_lstm,
+            "features": vnpt_ckpt["features"],
+            "window": vnpt_ckpt["window"],
+            "imputer": vnpt_ckpt["imputer"],
+            "scaler": vnpt_ckpt["scaler"],
+            "threshold": vnpt_ckpt["threshold"],
+        }
+        print("Đã tải bộ model kép VNPT (XGBoost A1 + LSTM A4) thành công.")
 
     print("Đã tải XGBoost thành công.")
     print("Đã tải LSTM thành công.")
@@ -325,7 +367,125 @@ def predict_dl(data: SequenceInput):
 
 
 # ==============================================================================
-# 11. CHẠY SERVER
+# 11. API DỰ BÁO CELL 4G LTE CHUẨN VNPT NET (XGBOOST A1 + LSTM A4)
+# POST /predict/vnpt-cell
+# Ghi chú cho Như:
+# - Endpoint này nhận 6 chỉ số KPI hiện tại của Cell và mảng lịch sử 12 giờ (nếu có)
+#   từ Backend Gateway (POST /api/analytics/predict-cell).
+# - Bước 1: Đưa vào XGBoost A1 (dùng imputer điền các cột counter chưa truyền).
+# - Bước 2: Đưa chuỗi 12 giờ vào LSTM A4 (imputer -> scaler -> tensor 1x12x26).
+# - Bước 3: Đối chiếu thêm 5 luật A1 của VNPT để phân nhóm Phòng Vận hành / Kỹ thuật.
+# ==============================================================================
+
+class VnptCellInput(BaseModel):
+    cell_name: str = Field(default="UNKNOWN_CELL")
+    traffic_gb: float = Field(ge=0, allow_inf_nan=False)
+    cssr: float = Field(ge=0, le=100, allow_inf_nan=False)
+    service_drop_all: float = Field(ge=0, le=100, allow_inf_nan=False)
+    traffic_percent_hour: float = Field(default=100.0, ge=0, allow_inf_nan=False)
+    user_dl_avg_thput: float = Field(default=40.0, ge=0, allow_inf_nan=False)
+    user_dl_avg_thput_percent_hour: float = Field(default=100.0, ge=0, allow_inf_nan=False)
+    history_12h: list[dict] = Field(default_factory=list)
+
+
+def _evaluate_vnpt_a1_rules(kpi: VnptCellInput) -> tuple[bool, str, list[dict]]:
+    """Kiểm tra 5 điều kiện bất thường Tầng 1 (A1) để phân nhóm Vận hành / Kỹ thuật."""
+    t = kpi.traffic_gb
+    cssr = kpi.cssr
+    drop = kpi.service_drop_all
+    t_pct = kpi.traffic_percent_hour
+    thput_pct = kpi.user_dl_avg_thput_percent_hour
+
+    anomalies = []
+    if (t >= 1 and cssr < 95) or (0.1 <= t < 1 and cssr < 90) or (t < 0.1 and cssr < 75):
+        anomalies.append({"code": "Anomaly1", "kpi": "cssr", "group": "A1_rule_vh"})
+    if (t >= 1 and drop > 5) or (0.1 <= t < 1 and drop > 10) or (t < 0.1 and drop > 20):
+        anomalies.append({"code": "Anomaly2", "kpi": "service_drop_all", "group": "A1_rule_vh"})
+    if (t >= 3 and t_pct < 10) or (1 <= t < 3 and t_pct < 5):
+        anomalies.append({"code": "Anomaly3", "kpi": "traffic_down", "group": "A1_rule_vh"})
+    if (t >= 0.5 and t_pct > 450) or (t < 0.5 and t_pct > 1000):
+        anomalies.append({"code": "Anomaly4", "kpi": "traffic_up", "group": "A1_rule_kt"})
+    if (
+        (t >= 5 and thput_pct < 30)
+        or (2 <= t < 5 and thput_pct < 20)
+        or (1 <= t < 2 and thput_pct < 10)
+        or (t < 1 and thput_pct < 5)
+    ):
+        anomalies.append({"code": "Anomaly5", "kpi": "user_dl_avg_thput", "group": "A1_rule_kt"})
+
+    has_vh = any(a["group"] == "A1_rule_vh" for a in anomalies)
+    has_kt = any(a["group"] == "A1_rule_kt" for a in anomalies)
+    group = "A1_rule_vh" if has_vh else ("A1_rule_kt" if has_kt else "NORMAL")
+    return len(anomalies) > 0, group, anomalies
+
+
+def _build_vnpt_feature_vector(record: dict, feature_names: list[str]) -> np.ndarray:
+    """Chuyển dict KPI thành vector đúng thứ tự cột features; cột thiếu để NaN cho imputer xử lý."""
+    return np.array(
+        [float(record[col]) if col in record and record[col] is not None else np.nan for col in feature_names],
+        dtype=np.float32,
+    )
+
+
+@app.post("/predict/vnpt-cell")
+def predict_vnpt_cell(kpi: VnptCellInput):
+    rule_anomaly, a1_group, triggered_anomalies = _evaluate_vnpt_a1_rules(kpi)
+
+    # Nếu chưa nạp được bộ model VNPT thì trả về lỗi 503 rõ ràng
+    if "vnpt_xgb_a1" not in artifacts or "vnpt_lstm_a4" not in artifacts:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Bộ model VNPT chưa sẵn sàng. Hãy chạy train_vnpt_models.py trước."},
+        )
+
+    xgb_bundle = artifacts["vnpt_xgb_a1"]
+    lstm_bundle = artifacts["vnpt_lstm_a4"]
+    current_dict = kpi.model_dump(exclude={"cell_name", "history_12h"})
+
+    # 1. Dự báo Tầng 1 (A1) bằng XGBoost
+    xgb_vec = _build_vnpt_feature_vector(current_dict, xgb_bundle["features"]).reshape(1, -1)
+    xgb_imputed = xgb_bundle["imputer"].transform(xgb_vec)
+    a1_prob = float(xgb_bundle["model"].predict_proba(xgb_imputed)[0, 1])
+
+    # 2. Dự báo chuỗi Tầng 2 (A4) bằng LSTM trên cửa sổ 12 giờ
+    window = int(lstm_bundle["window"])
+    # Nếu history_12h truyền lên ít hơn 12 giờ thì lặp bản ghi hiện tại để đủ kích thước (12, 26)
+    history_rows = list(kpi.history_12h[-window:])
+    while len(history_rows) < window:
+        history_rows.insert(0, current_dict)
+
+    seq_matrix = np.stack(
+        [_build_vnpt_feature_vector(row, lstm_bundle["features"]) for row in history_rows],
+        axis=0,
+    )
+    seq_imputed = lstm_bundle["imputer"].transform(seq_matrix)
+    seq_scaled = lstm_bundle["scaler"].transform(seq_imputed).astype(np.float32)
+    seq_tensor = torch.from_numpy(seq_scaled).unsqueeze(0).to(DEVICE)
+
+    with torch.no_grad():
+        a4_prob = float(torch.sigmoid(lstm_bundle["model"](seq_tensor)).item())
+
+    # 3. Tổng hợp xác suất và kết luận trạng thái cho NOC
+    combined_prob = max(a1_prob, a4_prob) if rule_anomaly else (0.7 * a1_prob + 0.3 * a4_prob)
+    is_anomaly = bool(rule_anomaly or a1_prob >= xgb_bundle["threshold"] or a4_prob >= lstm_bundle["threshold"])
+    risk_level = "HIGH" if is_anomaly else ("MEDIUM" if combined_prob >= 0.35 else "LOW")
+
+    return {
+        "status": "success",
+        "cell_name": kpi.cell_name.strip() or "UNKNOWN_CELL",
+        "is_anomaly": is_anomaly,
+        "a1_rule_group": a1_group,
+        "risk_level": risk_level,
+        "risk_probability": round(combined_prob, 4),
+        "a1_xgb_probability": round(a1_prob, 4),
+        "a4_lstm_probability": round(a4_prob, 4),
+        "triggered_anomalies": triggered_anomalies,
+        "model_used": "XGBoost_A1 + LSTM_A4",
+    }
+
+
+# ==============================================================================
+# 12. CHẠY SERVER
 # ==============================================================================
 
 if __name__ == "__main__":

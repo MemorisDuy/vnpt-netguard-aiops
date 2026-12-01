@@ -167,3 +167,64 @@ def test_lstm_invalid_sequence(predict_url):
     )
 
     assert status == 422
+
+
+def test_vnpt_cell_predict_vh_anomaly(predict_url):
+    url = predict_url.rsplit("/predict", 1)[0] + "/predict/vnpt-cell"
+    payload = {
+        "cell_name": "SIM-01-11-SMA",
+        "traffic_gb": 5.8,
+        "cssr": 90.8,
+        "service_drop_all": 6.7,
+        "traffic_percent_hour": 95.0,
+        "user_dl_avg_thput": 25.4,
+        "user_dl_avg_thput_percent_hour": 68.0,
+    }
+    status, body = post(url, payload)
+    assert status == 200
+    assert body["status"] == "success"
+    assert body["is_anomaly"] is True
+    assert body["a1_rule_group"] == "A1_rule_vh"
+    assert body["risk_level"] == "HIGH"
+    assert 0 <= body["risk_probability"] <= 1
+
+
+def test_vnpt_cell_predict_kt_anomaly(predict_url):
+    url = predict_url.rsplit("/predict", 1)[0] + "/predict/vnpt-cell"
+    payload = {
+        "cell_name": "SIM-02-12-CTO",
+        "traffic_gb": 4.4,
+        "cssr": 98.0,
+        "service_drop_all": 1.3,
+        "traffic_percent_hour": 480.0,
+        "user_dl_avg_thput": 16.5,
+        "user_dl_avg_thput_percent_hour": 38.0,
+    }
+    status, body = post(url, payload)
+    assert status == 200
+    assert body["is_anomaly"] is True
+    assert body["a1_rule_group"] == "A1_rule_kt"
+
+
+def test_vnpt_cell_predict_normal(predict_url):
+    url = predict_url.rsplit("/predict", 1)[0] + "/predict/vnpt-cell"
+    payload = {
+        "cell_name": "SIM-01-13-SMA",
+        "traffic_gb": 3.6,
+        "cssr": 99.4,
+        "service_drop_all": 0.4,
+        "traffic_percent_hour": 102.0,
+        "user_dl_avg_thput": 46.5,
+        "user_dl_avg_thput_percent_hour": 101.0,
+    }
+    status, body = post(url, payload)
+    assert status == 200
+    assert body["a1_rule_group"] == "NORMAL"
+    assert 0 <= body["a1_xgb_probability"] <= 1
+    assert 0 <= body["a4_lstm_probability"] <= 1
+
+
+def test_vnpt_cell_predict_invalid_input(predict_url):
+    url = predict_url.rsplit("/predict", 1)[0] + "/predict/vnpt-cell"
+    status, _ = post(url, {"cell_name": "SIM-01-11-SMA", "cssr": 120.0})
+    assert status == 422
