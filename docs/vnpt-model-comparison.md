@@ -1,16 +1,11 @@
 # VNPT A1/A4: Đối sánh XGBoost và LSTM — Tuần 4
 
-**Đề tài:** N3.2 – Hệ thống dự báo khu vực có nguy cơ suy giảm chất lượng mạng
-**Phụ trách phát triển:** Lương Tâm Như (AI / ML Engineer)
-**Phạm vi:** Huấn luyện và đối sánh XGBoost (Baseline) với LSTM (Deep Learning) theo bộ quy tắc VNPT A1/A4.
-**Mốc thực hiện:** Tuần 4
-
 > Báo cáo được sinh tự động bởi `train_vnpt_models.py`.
 > Dữ liệu sử dụng là dữ liệu counter Ericsson mô phỏng, không phải dữ liệu production VNPT.
 
 ## 1. Nguồn dữ liệu và phương pháp tạo nhãn
 
-- Dữ liệu đầu vào: `D:\HKDN\vnpt-netguard-aiops\ai-service\data\vnpt_cell_simulated.csv`.
+- Dữ liệu đầu vào: `G:\HKDN-VNPT2\vnpt-netguard-aiops\ai-service\data\vnpt_cell_simulated.csv`.
 - Bộ quy tắc: `vnpt_kpi_rules.py`, sử dụng trực tiếp `evaluate()`.
 - A1: nhãn `is_anomaly` từ bộ quy tắc A1.
 - A4: nhãn dương nếu có ít nhất một cờ trong `A4_FLAGS`.
@@ -34,12 +29,12 @@ Dữ liệu được chia theo thời gian, không shuffle:
 
 | Bài toán | Tập | Dòng gốc | Chuỗi sử dụng | Bình thường | Bất thường |
 |---|---|---:|---:|---:|---:|
-| A1 | train | 2016 | 2016 | 1976 | 40 |
-| A1 | validation | 2016 | 2016 | 1976 | 40 |
-| A1 | test | 2004 | 2004 | 1964 | 40 |
-| A4 | train | 2016 | 2016 | 2010 | 6 |
-| A4 | validation | 2016 | 2016 | 2010 | 6 |
-| A4 | test | 2004 | 2004 | 1998 | 6 |
+| A1 | train | 4032 | 4032 | 3816 | 216 |
+| A1 | validation | 4032 | 4032 | 3816 | 216 |
+| A1 | test | 4008 | 4008 | 3792 | 216 |
+| A4 | train | 4032 | 4032 | 3987 | 45 |
+| A4 | validation | 4032 | 4032 | 3987 | 45 |
+| A4 | test | 4008 | 4008 | 3963 | 45 |
 
 ## 3. Kết quả đối sánh trên Test
 
@@ -49,29 +44,29 @@ Threshold được lựa chọn trên Validation bằng F1-score. Tập Test ch�
 
 | Mô hình | Threshold | Precision | Recall | F1-Score | Accuracy |
 |---|---:|---:|---:|---:|---:|
-| XGBoost (Baseline) | 0.9969 | 1.0000 | 0.9500 | 0.9744 | 0.9990 |
-| LSTM (Deep Learning) | 0.9653 | 1.0000 | 0.8000 | 0.8889 | 0.9960 |
+| XGBoost (Baseline) | 0.9994 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| LSTM (Deep Learning) | 0.9989 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
 
 #### Confusion Matrix – A1
 
 | Mô hình | TN | FP | FN | TP | Support lớp 0 | Support lớp 1 |
 |---|---:|---:|---:|---:|---:|---:|
-| XGBoost (Baseline) | 1964 | 0 | 2 | 38 | 1964 | 40 |
-| LSTM (Deep Learning) | 1964 | 0 | 8 | 32 | 1964 | 40 |
+| XGBoost (Baseline) | 3792 | 0 | 0 | 216 | 3792 | 216 |
+| LSTM (Deep Learning) | 3792 | 0 | 0 | 216 | 3792 | 216 |
 
 ### 3.2. Kết quả A4
 
 | Mô hình | Threshold | Precision | Recall | F1-Score | Accuracy |
 |---|---:|---:|---:|---:|---:|
-| XGBoost (Baseline) | 0.1729 | 0.3750 | 1.0000 | 0.5455 | 0.9950 |
-| LSTM (Deep Learning) | 0.9960 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| XGBoost (Baseline) | 0.0293 | 0.2047 | 0.9778 | 0.3385 | 0.9571 |
+| LSTM (Deep Learning) | 0.9943 | 0.7857 | 0.9778 | 0.8713 | 0.9968 |
 
 #### Confusion Matrix – A4
 
 | Mô hình | TN | FP | FN | TP | Support lớp 0 | Support lớp 1 |
 |---|---:|---:|---:|---:|---:|---:|
-| XGBoost (Baseline) | 1988 | 10 | 0 | 6 | 1998 | 6 |
-| LSTM (Deep Learning) | 1998 | 0 | 0 | 6 | 1998 | 6 |
+| XGBoost (Baseline) | 3792 | 171 | 1 | 44 | 3963 | 45 |
+| LSTM (Deep Learning) | 3951 | 12 | 1 | 44 | 3963 | 45 |
 
 ## 4. Cấu hình mô hình
 
@@ -91,7 +86,7 @@ Threshold được lựa chọn trên Validation bằng F1-score. Tập Test ch�
 
 ## 5. Nhận xét kết quả
 
-- **A1:** XGBoost có F1-score cao hơn trên tập Test trong lần thử nghiệm này.
+- **A1:** hai mô hình có F1-score bằng nhau có F1-score cao hơn trên tập Test trong lần thử nghiệm này.
 - **A4:** LSTM có F1-score cao hơn trên tập Test trong lần thử nghiệm này.
 
 Lưu ý: Kết quả A4 cần được diễn giải thận trọng do tập Test chỉ có 6 mẫu bất thường. Một vài dự đoán sai có thể làm thay đổi đáng kể Precision, Recall và F1-score.
