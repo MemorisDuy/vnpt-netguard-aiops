@@ -94,15 +94,39 @@ const A4_FLAG_DICTIONARY = {
     }
 };
 
+const parseSafeNumber = (value, fallback) => {
+    const parsed = parseFloat(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+/**
+ * Hàm tính khoảng cách địa cầu Haversine (đơn vị: mét) giữa 2 tọa độ WGS 84
+ * phục vụ xác định bán kính bao phủ tối thiểu của cụm Cell suy giảm.
+ */
+const calculateHaversineMeters = (lat1, lng1, lat2, lng2) => {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const R = 6371000;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) *
+            Math.cos(toRad(lat2)) *
+            Math.sin(dLng / 2) *
+            Math.sin(dLng / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+};
+
 /**
  * Hàm đánh giá chi tiết 5 điều kiện Anomaly Tầng 1 (Anomaly1..Anomaly5) theo đúng quy chuẩn Excel VNPT NET
  */
 const evaluateCellA1Anomalies = (cell) => {
-    const traffic = parseFloat(cell.traffic_gb) || 0;
-    const cssr = parseFloat(cell.cssr) ?? 100;
-    const drop = parseFloat(cell.service_drop_all) || 0;
-    const trafficPct = parseFloat(cell.traffic_percent_hour) ?? 100;
-    const thputPct = parseFloat(cell.user_dl_avg_thput_percent_hour) ?? 100;
+    const traffic = parseSafeNumber(cell.traffic_gb, 0);
+    const cssr = parseSafeNumber(cell.cssr, 100);
+    const drop = parseSafeNumber(cell.service_drop_all, 0);
+    const trafficPct = parseSafeNumber(cell.traffic_percent_hour, 100);
+    const thputPct = parseSafeNumber(cell.user_dl_avg_thput_percent_hour, 100);
 
     const anomalies = [];
 
@@ -437,12 +461,33 @@ const getDegradedClustersGeoJSON = async (req, res) => {
             const provinceName = firstCell.province;
             const provinceCode = firstCell.province_code || String(firstCell.cell_name || '').slice(-3);
 
-            // Tính tọa độ tâm cụm (Centroid) của khu vực suy giảm
+            // Tính tọa độ tâm cụm (Centroid) và bán kính bao phủ thực tế của khu vực suy giảm
             const centerLat = Number(
                 (rawCells.reduce((sum, c) => sum + Number(c.latitude), 0) / rawCells.length).toFixed(6)
             );
             const centerLng = Number(
                 (rawCells.reduce((sum, c) => sum + Number(c.longitude), 0) / rawCells.length).toFixed(6)
+            );
+            const maxSpreadMeters = Number(
+                rawCells
+                    .reduce((maxDist, c) => {
+                        const dist = calculateHaversineMeters(
+                            centerLat,
+                            centerLng,
+                            Number(c.latitude),
+                            Number(c.longitude)
+                        );
+                        return Math.max(maxDist, dist);
+                    }, 0)
+                    .toFixed(1)
+            );
+            // Đảm bảo bán kính vùng phủ (radius_meters) luôn bao trọn toàn bộ Cell lỗi trong cụm
+            const baseClusterRadius = Math.max(1200, rawCells.length * 800);
+            const computedRadiusMeters = Math.round(
+                Math.max(
+                    Math.min(baseClusterRadius, clusterRadiusMeters),
+                    maxSpreadMeters + 450
+                )
             );
 
             // Chuẩn hóa danh sách các Cell lỗi bên trong cụm kèm chẩn đoán A1 & A4
@@ -560,11 +605,16 @@ const getDegradedClustersGeoJSON = async (req, res) => {
                     name: clusterName,
                     province: provinceName,
                     province_code: provinceCode,
+                    center_lat: centerLat,
+                    center_lng: centerLng,
                     center_latitude: centerLat,
                     center_longitude: centerLng,
-                    radius_meters: Math.min(Math.max(1200, degradedCells.length * 800), clusterRadiusMeters),
+                    radius_meters: computedRadiusMeters,
+                    max_spread_meters: maxSpreadMeters,
                     cluster_type: degradedCells.length >= 2 ? 'MULTI_CELL_HOTSPOT' : 'SINGLE_CELL_ZONE',
                     cell_count: degradedCells.length,
+                    degraded_cell_count: degradedCells.length,
+                    error_cell_count: degradedCells.length,
                     node_count: affectedNodes.length,
                     affected_nodes: affectedNodes,
                     affected_cell_names: degradedCells.map((c) => c.cell_name),
@@ -1098,10 +1148,319 @@ const getStationsGeoJSON = async (req, res) => {
     }
 };
 
+/**
+ * ==============================================================================
+ * CHỨC NĂNG 4: QUÉT CÁC CELL 4G LÂN CẬN QUANH TÂM SỰ CỐ (POSTGIS ST_DWithin)
+ * ==============================================================================
+ * Tuyến đường (Route): GET /api/spatial/nearby-cells?lat=...&lng=...&radius=3000
+ * Tham số truy vấn (Query Parameters):
+ * - lat (bắt buộc): Vĩ độ tâm sự cố (-90 đến 90)
+ * - lng (bắt buộc): Kinh độ tâm sự cố (-180 đến 180)
+ * - radius (tùy chọn): Bán kính quét tính bằng mét (mặc định 3000m)
+ * - exclude_cell (tùy chọn): Loại trừ mã Cell tâm sự cố nếu chỉ muốn xem Cell lân cận
+ * - only_anomaly (tùy chọn): 'true' để chỉ lấy các Cell lân cận đang bất thường (mặc định 'false')
+ * - a1_rule_group / group (tùy chọn): Lọc theo nhóm lỗi Tầng 1 ('A1_rule_vh', 'A1_rule_kt', 'NORMAL', 'ALL')
+ * - limit (tùy chọn): Số lượng Cell tối đa trả về (mặc định 50, tối đa 200)
+ *
+ * Nghiệp vụ (Business Logic):
+ * - Sử dụng hàm không gian PostGIS `ST_DWithin` và `ST_Distance` trên kiểu `GEOGRAPHY`
+ *   (hệ tọa độ WGS 84 - EPSG:4326) để tính khoảng cách mặt cầu chính xác theo mét.
+ * - Sắp xếp kết quả theo khoảng cách tăng dần (`distance_meters ASC`) để:
+ *   1. Kiểm tra nguyên nhân lỗi chuyển vùng Handover (`A4_hoprepfailure`, `A4_hoexefailure`)
+ *      sang các Cell lân cận (xác định Cell lân cận có đang quá tải/lỗi hay còn ổn định để san tải).
+ *   2. Điều phối kỹ sư hiện trường tiếp cận trạm/Cell gần tâm sự cố nhất.
+ */
+const getNearbyCells = async (req, res) => {
+    try {
+        const {
+            lat,
+            lng,
+            radius = 3000,
+            exclude_cell,
+            only_anomaly = 'false',
+            a1_rule_group,
+            group,
+            limit = 50
+        } = req.query;
+
+        // 1. Kiểm tra hợp lệ tham số tọa độ bắt buộc
+        if (lat === undefined || lng === undefined || String(lat).trim() === '' || String(lng).trim() === '') {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Vui lòng cung cấp đầy đủ tham số tọa độ tâm sự cố: lat (vĩ độ) và lng (kinh độ)'
+            });
+        }
+
+        const centerLat = parseFloat(lat);
+        const centerLng = parseFloat(lng);
+        const searchRadiusMeters = parseFloat(radius);
+
+        if (isNaN(centerLat) || isNaN(centerLng) || isNaN(searchRadiusMeters)) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tham số lat, lng và radius phải là định dạng số hợp lệ'
+            });
+        }
+
+        if (centerLat < -90 || centerLat > 90 || centerLng < -180 || centerLng > 180) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tọa độ không hợp lệ: lat phải thuộc [-90, 90] và lng phải thuộc [-180, 180]'
+            });
+        }
+
+        if (searchRadiusMeters <= 0 || searchRadiusMeters > 500000) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tham số radius (mét) phải lớn hơn 0 và không vượt quá 500000 mét'
+            });
+        }
+
+        const parsedLimit = parseInt(limit, 10);
+        const safeLimit = isNaN(parsedLimit) || parsedLimit <= 0 ? 50 : Math.min(parsedLimit, 200);
+
+        // $1 = centerLng (kinh độ X), $2 = centerLat (vĩ độ Y), $3 = searchRadiusMeters (mét)
+        const values = [centerLng, centerLat, searchRadiusMeters];
+        const conditions = [
+            `ST_DWithin(
+                COALESCE(c.geom, ST_SetSRID(ST_MakePoint(c.longitude, c.latitude), 4326))::geography,
+                ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
+                $3
+            )`
+        ];
+
+        // 2. Loại trừ mã Cell gốc nếu người vận hành muốn xem thuần các Cell lân cận
+        let appliedExcludeCell = '';
+        if (exclude_cell !== undefined && String(exclude_cell).trim() !== '') {
+            appliedExcludeCell = String(exclude_cell).trim();
+            values.push(appliedExcludeCell);
+            conditions.push(`UPPER(c.cell_name) <> UPPER($${values.length})`);
+        }
+
+        // 3. Tùy chọn chỉ lọc các Cell lân cận đang bất thường
+        const normalizedOnlyAnomaly = String(only_anomaly).trim().toLowerCase();
+        if (normalizedOnlyAnomaly !== 'true' && normalizedOnlyAnomaly !== 'false') {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tham số only_anomaly chỉ chấp nhận giá trị boolean: true hoặc false'
+            });
+        }
+        const filterOnlyAnomaly = normalizedOnlyAnomaly === 'true';
+        if (filterOnlyAnomaly) {
+            conditions.push(`(c.is_anomaly = TRUE OR c.a1_rule_group IN ('A1_rule_vh', 'A1_rule_kt'))`);
+        }
+
+        // 4. Tùy chọn lọc theo nhóm lỗi Tầng 1 (A1_rule_vh / A1_rule_kt / NORMAL)
+        const rawGroupFilter = a1_rule_group ?? group;
+        let appliedGroupFilter = 'ALL';
+        if (rawGroupFilter !== undefined && String(rawGroupFilter).trim() !== '') {
+            const normGroup = String(rawGroupFilter).trim().toUpperCase();
+            if (normGroup !== 'ALL') {
+                let mappedGroup = normGroup;
+                if (normGroup === 'VH' || normGroup === 'A1_RULE_VH') mappedGroup = 'A1_rule_vh';
+                else if (normGroup === 'KT' || normGroup === 'A1_RULE_KT') mappedGroup = 'A1_rule_kt';
+                else if (normGroup === 'NORMAL') mappedGroup = 'NORMAL';
+                else if (!VALID_A1_GROUPS.includes(normGroup)) {
+                    return res.status(400).json({
+                        status: 'error',
+                        message: 'Tham số a1_rule_group không hợp lệ. Chỉ chấp nhận: ALL, A1_rule_vh, A1_rule_kt, NORMAL'
+                    });
+                }
+
+                values.push(mappedGroup);
+                conditions.push(`UPPER(c.a1_rule_group) = UPPER($${values.length})`);
+                appliedGroupFilter = mappedGroup;
+            }
+        }
+
+        values.push(safeLimit);
+        const limitPlaceholder = `$${values.length}`;
+
+        const query = `
+            SELECT
+                c.id,
+                c.station_id,
+                c.node_name,
+                c.cell_name,
+                c.enodeb_id,
+                c.cell_id,
+                c.province,
+                COALESCE(NULLIF(c.province_code, ''), RIGHT(c.cell_name, 3)) AS province_code,
+                c.latitude,
+                c.longitude,
+                c.cssr,
+                c.service_drop_all,
+                c.traffic_gb,
+                c.traffic_percent_hour,
+                c.user_dl_avg_thput,
+                c.user_dl_avg_thput_percent_hour,
+                c.a1_rule_group,
+                COALESCE(c.a4_flags, '{}'::text[]) AS a4_flags,
+                c.is_anomaly,
+                c.sta_datetime,
+                ROUND(
+                    ST_Distance(
+                        COALESCE(c.geom, ST_SetSRID(ST_MakePoint(c.longitude, c.latitude), 4326))::geography,
+                        ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography
+                    )::numeric,
+                    1
+                ) AS distance_meters,
+                ST_AsGeoJSON(
+                    COALESCE(c.geom, ST_SetSRID(ST_MakePoint(c.longitude, c.latitude), 4326))
+                )::json AS geometry
+            FROM network_cells c
+            WHERE ${conditions.join(' AND ')}
+            ORDER BY distance_meters ASC, c.id ASC
+            LIMIT ${limitPlaceholder};
+        `;
+
+        const result = await db.query(query, values);
+
+        const nearbyCells = result.rows.map((row) => {
+            const a1Meta = A1_GROUP_METADATA[row.a1_rule_group] || A1_GROUP_METADATA.NORMAL;
+            const triggeredA1 = evaluateCellA1Anomalies(row);
+            const a4Flags = Array.isArray(row.a4_flags) ? row.a4_flags : [];
+            const a4Diagnoses = decodeA4Flags(a4Flags);
+            const riskScore = calculateCellRiskScore(row);
+            const distanceMeters = Number(row.distance_meters) || 0;
+            const hasHandoverIssue = a4Flags.some(
+                (flag) => flag === 'A4_hoprepfailure' || flag === 'A4_hoexefailure'
+            );
+            const isHealthyNeighbor = !Boolean(row.is_anomaly) && row.a1_rule_group === 'NORMAL';
+
+            return {
+                id: row.id,
+                station_id: row.station_id,
+                node_name: row.node_name,
+                cell_name: row.cell_name,
+                enodeb_id: row.enodeb_id,
+                cell_id: row.cell_id,
+                province: row.province,
+                province_code: row.province_code,
+                latitude: Number(row.latitude),
+                longitude: Number(row.longitude),
+                position: [Number(row.latitude), Number(row.longitude)],
+                geometry: typeof row.geometry === 'string' ? JSON.parse(row.geometry) : row.geometry,
+                distance_meters: distanceMeters,
+                distance_km: Number((distanceMeters / 1000).toFixed(3)),
+                cssr: Number(row.cssr),
+                service_drop_all: Number(row.service_drop_all),
+                traffic_gb: Number(row.traffic_gb),
+                traffic_percent_hour: Number(row.traffic_percent_hour),
+                user_dl_avg_thput: Number(row.user_dl_avg_thput),
+                user_dl_avg_thput_percent_hour: Number(row.user_dl_avg_thput_percent_hour),
+                a1_rule_group: row.a1_rule_group,
+                a1_group_name_vn: a1Meta.group_name_vn,
+                severity: a1Meta.severity,
+                risk_level: a1Meta.risk_level,
+                risk_color: a1Meta.color,
+                risk_score: riskScore,
+                triggered_a1_rules: triggeredA1,
+                a4_flags: a4Flags,
+                a4_diagnoses: a4Diagnoses,
+                has_handover_issue: hasHandoverIssue,
+                handover_candidate: isHealthyNeighbor,
+                is_anomaly: Boolean(row.is_anomaly),
+                sta_datetime: row.sta_datetime
+            };
+        });
+
+        const anomalyCellsCount = nearbyCells.filter((c) => c.is_anomaly).length;
+        const normalCellsCount = nearbyCells.filter((c) => !c.is_anomaly).length;
+        const vhAlertCellsCount = nearbyCells.filter((c) => c.a1_rule_group === 'A1_rule_vh').length;
+        const ktAlertCellsCount = nearbyCells.filter((c) => c.a1_rule_group === 'A1_rule_kt').length;
+        const handoverIssueCellsCount = nearbyCells.filter((c) => c.has_handover_issue).length;
+
+        const nearestCell = nearbyCells[0] || null;
+        const nearestHealthyCell = nearbyCells.find((c) => c.handover_candidate) || null;
+
+        let dispatchRecommendation =
+            'Không tìm thấy Cell 4G nào trong bán kính quét; thử mở rộng tham số radius.';
+        if (nearbyCells.length > 0) {
+            if (handoverIssueCellsCount > 0 || anomalyCellsCount >= 2) {
+                dispatchRecommendation = nearestHealthyCell
+                    ? `Phát hiện ${anomalyCellsCount} Cell suy giảm trong bán kính ${searchRadiusMeters}m. Ưu tiên kiểm tra chuyển vùng Handover và xem xét san tải sang Cell ổn định gần nhất: ${nearestHealthyCell.cell_name} (${nearestHealthyCell.distance_meters}m).`
+                    : `Phát hiện ${anomalyCellsCount} Cell suy giảm tập trung trong bán kính ${searchRadiusMeters}m và chưa có Cell dự phòng ổn định gần đó. Cần điều phối khẩn cấp kỹ sư tới trạm ${nearestCell.node_name} (${nearestCell.distance_meters}m).`;
+            } else if (anomalyCellsCount === 1) {
+                dispatchRecommendation = `Có 1 Cell suy giảm cục bộ trong vùng quét. Kỹ sư tiếp cận trạm gần nhất ${nearestCell.node_name} (${nearestCell.distance_meters}m) để kiểm tra KPI vô tuyến.`;
+            } else {
+                dispatchRecommendation = `Toàn bộ ${nearbyCells.length} Cell 4G lân cận trong bán kính ${searchRadiusMeters}m đang vận hành ổn định, đủ điều kiện tiếp nhận chuyển vùng Handover.`;
+            }
+        }
+
+        const geojson = {
+            type: 'FeatureCollection',
+            features: nearbyCells.map((cell) => ({
+                type: 'Feature',
+                id: cell.id,
+                geometry: cell.geometry,
+                properties: {
+                    ...cell,
+                    geometry: undefined
+                }
+            }))
+        };
+
+        return res.status(200).json({
+            status: 'success',
+            message: `Tìm thấy ${nearbyCells.length} Cell 4G trong bán kính ${searchRadiusMeters} mét quanh tâm sự cố`,
+            center_point: {
+                center_lat: centerLat,
+                center_lng: centerLng,
+                latitude: centerLat,
+                longitude: centerLng
+            },
+            radius_meters: searchRadiusMeters,
+            filters: {
+                exclude_cell: appliedExcludeCell,
+                only_anomaly: filterOnlyAnomaly,
+                a1_rule_group: appliedGroupFilter,
+                limit: safeLimit
+            },
+            total_found: nearbyCells.length,
+            summary: {
+                total_cells: nearbyCells.length,
+                anomaly_cells: anomalyCellsCount,
+                normal_cells: normalCellsCount,
+                vh_alert_cells: vhAlertCellsCount,
+                kt_alert_cells: ktAlertCellsCount,
+                handover_issue_cells: handoverIssueCellsCount,
+                nearest_cell: nearestCell
+                    ? {
+                          cell_name: nearestCell.cell_name,
+                          node_name: nearestCell.node_name,
+                          distance_meters: nearestCell.distance_meters,
+                          a1_rule_group: nearestCell.a1_rule_group,
+                          is_anomaly: nearestCell.is_anomaly
+                      }
+                    : null,
+                nearest_healthy_cell: nearestHealthyCell
+                    ? {
+                          cell_name: nearestHealthyCell.cell_name,
+                          node_name: nearestHealthyCell.node_name,
+                          distance_meters: nearestHealthyCell.distance_meters
+                      }
+                    : null,
+                dispatch_recommendation: dispatchRecommendation
+            },
+            data: nearbyCells,
+            geojson
+        });
+    } catch (error) {
+        console.error('[SPATIAL ERROR getNearbyCells]:', error.message);
+        return res.status(500).json({
+            status: 'error',
+            message: 'Lỗi truy vấn không gian PostGIS khi quét các Cell 4G lân cận',
+            details: error.message
+        });
+    }
+};
+
 module.exports = {
     getStationsGeoJSON,
     getDegradedClustersGeoJSON,
     getVnptCellsGeoJSON,
+    getNearbyCells,
     evaluateCellA1Anomalies,
     decodeA4Flags
 };
