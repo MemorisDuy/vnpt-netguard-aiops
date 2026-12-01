@@ -38,7 +38,7 @@ export const RISK_LABEL_VN_MAP = {
     HIGH: 'Nguy cơ cao'
 };
 
-// Định nghĩa метаdata cho 2 nhóm lỗi Tầng 1 (A1) theo quy chuẩn Excel VNPT NET
+// Định nghĩa metadata cho 2 nhóm lỗi Tầng 1 (A1) theo quy chuẩn Excel VNPT NET
 export const VNPT_A1_GROUPS = {
     A1_rule_vh: {
         code: 'A1_rule_vh',
@@ -343,6 +343,12 @@ export const extractClusterZonesForMap = (clusterGeoJSON) => {
                   }))
                 : [];
 
+            const resolvedCenterLat = Number(props.center_lat ?? props.center_latitude ?? centerLat);
+            const resolvedCenterLng = Number(props.center_lng ?? props.center_longitude ?? centerLng);
+            const degradedCount = Number(
+                props.degraded_cell_count ?? props.error_cell_count ?? props.cell_count ?? innerCells.length
+            );
+
             return {
                 ...props,
                 id: feature.id ?? props.cluster_id,
@@ -351,10 +357,15 @@ export const extractClusterZonesForMap = (clusterGeoJSON) => {
                 risk_level: riskKey,
                 color: props.risk_color || RISK_COLOR_MAP[riskKey] || '#ef4444',
                 score: props.risk_score ?? 85,
-                latitude: centerLat,
-                longitude: centerLng,
-                position: [centerLat, centerLng],
-                radius_meters: props.radius_meters || 1500,
+                center_lat: resolvedCenterLat,
+                center_lng: resolvedCenterLng,
+                latitude: resolvedCenterLat,
+                longitude: resolvedCenterLng,
+                position: [resolvedCenterLat, resolvedCenterLng],
+                radius_meters: Number(props.radius_meters) || 1500,
+                cell_count: degradedCount,
+                degraded_cell_count: degradedCount,
+                error_cell_count: degradedCount,
                 cells: innerCells
             };
         })
@@ -465,6 +476,139 @@ export const evaluateVnptCell = async (cellOrKpi = {}) => {
 };
 
 export const evaluateVnptCellRule = evaluateVnptCell;
+
+/**
+ * Dự báo nguy cơ suy giảm chất lượng Cell 4G LTE qua AI Gateway VNPT NET
+ * Gọi API: POST /api/analytics/predict-cell (chuyển tiếp AI Service /predict/vnpt-cell kèm Fallback)
+ * @param {Object} cellOrKpi - Đối tượng Cell (hoặc Feature.properties) chứa thông số KPI Tầng 1
+ * @param {Array<Object>} history12h - Chuỗi lịch sử KPI 12 giờ gần nhất (tùy chọn cho mô hình LSTM)
+ * @returns {Promise<Object>} { status, data_source, cell_name, input_kpi, prediction, evaluated_at }
+ */
+export const predictVnptCellRisk = async (cellOrKpi = {}, history12h = []) => {
+    const source = cellOrKpi?.properties || cellOrKpi || {};
+    const resolvedHistory =
+        Array.isArray(history12h) && history12h.length > 0
+            ? history12h
+            : Array.isArray(source.history_12h)
+            ? source.history_12h
+            : [];
+
+    const payload = {
+        cell_name: String(source.cell_name || source.station_code || 'UNKNOWN_CELL').trim(),
+        traffic_gb: Number(source.traffic_gb),
+        cssr: Number(source.cssr),
+        service_drop_all: Number(source.service_drop_all),
+        traffic_percent_hour:
+            source.traffic_percent_hour !== undefined ? Number(source.traffic_percent_hour) : 100,
+        user_dl_avg_thput:
+            source.user_dl_avg_thput !== undefined ? Number(source.user_dl_avg_thput) : 40,
+        user_dl_avg_thput_percent_hour:
+            source.user_dl_avg_thput_percent_hour !== undefined
+                ? Number(source.user_dl_avg_thput_percent_hour)
+                : 100,
+        history_12h: resolvedHistory
+    };
+
+    const response = await apiClient.post('/analytics/predict-cell', payload);
+    return response.data;
+};
+
+/**
+ * Truy xuất chuỗi lịch sử KPI theo giờ của 1 Cell 4G LTE (mặc định 12 giờ gần nhất)
+ * Gọi API: GET /api/analytics/cell-history/:cellName?hours=12
+ * @param {string|Object} cellNameOrObj - Mã Cell (VD: 'SIM-01-11-SMA') hoặc object Cell
+ * @param {number} hours - Số giờ lịch sử cần lấy (1 đến 72, mặc định 12)
+ * @returns {Promise<Object>} { status, cell_name, hours_requested, total_records, data: [...] }
+ */
+export const getCellKpiHistory = async (cellNameOrObj, hours = 12) => {
+    const rawName =
+        typeof cellNameOrObj === 'string'
+            ? cellNameOrObj
+            : cellNameOrObj?.cell_name || cellNameOrObj?.properties?.cell_name || '';
+    const trimmedCellName = String(rawName).trim();
+
+    if (!trimmedCellName) {
+        throw new Error('Vui lòng truyền mã Cell (cellName) hợp lệ để lấy lịch sử KPI');
+    }
+
+    const response = await apiClient.get(
+        `/analytics/cell-history/${encodeURIComponent(trimmedCellName)}`,
+        {
+            params: { hours }
+        }
+    );
+    return response.data;
+};
+
+export const fetchCellKpiHistory = getCellKpiHistory;
+
+/**
+ * Thống kê phân rã 7 cờ nguyên nhân gốc Tầng 2 (A4 Breakdown) theo quy chuẩn VNPT NET
+ * Gọi API: GET /api/stats/a4-breakdown
+ * @param {Object} params - Bộ lọc tùy chọn: { province_code, node_name, a1_rule_group }
+ * @returns {Promise<Object>} Kết quả phân rã tần suất 7 cờ A4 (RRC, S1, E-RAB, Handover)
+ */
+export const getA4BreakdownStats = async (params = {}) => {
+    const queryParams = normalizeFilterParams(params);
+    const response = await apiClient.get('/stats/a4-breakdown', { params: queryParams });
+    return response.data;
+};
+
+export const fetchA4BreakdownStats = getA4BreakdownStats;
+
+/**
+ * Thống kê số lượng Cell lỗi theo 2 nhóm Tầng 1 (A1_rule_vh / A1_rule_kt)
+ * Gọi API: GET /api/stats/cell-errors
+ * @param {Object} params - Bộ lọc tùy chọn: { province_code, node_name }
+ */
+export const getCellErrorStats = async (params = {}) => {
+    const queryParams = normalizeFilterParams(params);
+    const response = await apiClient.get('/stats/cell-errors', { params: queryParams });
+    return response.data;
+};
+
+/**
+ * Quét danh sách các Cell 4G LTE lân cận quanh tâm sự cố bằng PostGIS ST_DWithin
+ * Gọi API: GET /api/spatial/nearby-cells?lat=...&lng=...&radius=3000
+ * Phục vụ kiểm tra lỗi chuyển vùng Handover sang Cell lân cận và điều phối kỹ sư gần nhất.
+ *
+ * Hỗ trợ 2 cách gọi linh hoạt:
+ * - getNearbyVnptCells(10.045, 105.746, 3000, { exclude_cell: 'SIM-01-11-SMA', only_anomaly: false })
+ * - getNearbyVnptCells({ lat: 10.045, lng: 105.746, radius: 3000, exclude_cell: 'SIM-01-11-SMA' })
+ */
+export const getNearbyVnptCells = async (latOrOptions, lng, radius = 3000, options = {}) => {
+    let queryParams;
+
+    if (latOrOptions && typeof latOrOptions === 'object') {
+        const {
+            lat,
+            lng: objLng,
+            latitude,
+            longitude,
+            radius: objRadius = 3000,
+            ...restOptions
+        } = latOrOptions;
+
+        queryParams = {
+            lat: lat ?? latitude,
+            lng: objLng ?? longitude,
+            radius: objRadius,
+            ...normalizeFilterParams(restOptions)
+        };
+    } else {
+        queryParams = {
+            lat: latOrOptions,
+            lng,
+            radius,
+            ...normalizeFilterParams(options)
+        };
+    }
+
+    const response = await apiClient.get('/spatial/nearby-cells', { params: queryParams });
+    return response.data;
+};
+
+export const fetchNearbyVnptCells = getNearbyVnptCells;
 
 /**
  * Hàm tiện ích tính toán trực tiếp các chỉ số KPI & Trọng số lỗi (Weight) từ bản ghi

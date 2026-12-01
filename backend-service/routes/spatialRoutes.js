@@ -50,4 +50,15 @@ router.get('/clusters', spatialController.getDegradedClustersGeoJSON);
 router.get('/cells-geojson', spatialController.getVnptCellsGeoJSON);
 router.get('/vnpt-cells', spatialController.getVnptCellsGeoJSON);
 
+/**
+ * ------------------------------------------------------------------------------
+ * 4. TUYẾN ĐƯỜNG: QUÉT CÁC CELL 4G LÂN CẬN QUANH TÂM SỰ CỐ (POSTGIS ST_DWithin)
+ * ------------------------------------------------------------------------------
+ * Endpoint: GET /api/spatial/nearby-cells
+ * Tham số query: ?lat=...&lng=...&radius=3000&exclude_cell=...&only_anomaly=false&limit=50
+ * Mô tả: Quét các Cell 4G xung quanh tâm sự cố theo mét (sắp xếp từ gần đến xa)
+ *        phục vụ kiểm tra lỗi chuyển vùng Handover và điều phối kỹ sư gần nhất.
+ */
+router.get('/nearby-cells', spatialController.getNearbyCells);
+
 module.exports = router;
