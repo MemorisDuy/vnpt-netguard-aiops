@@ -4,7 +4,7 @@
  * ============================================================================== */
 
 .sidebar-container {
-  width: 370px;
+  width: 390px;
   height: 100vh;
   background-color: #0b1220;
   color: #f8fafc;
@@ -109,7 +109,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  padding: 0 14px 10px;
+  padding: 0 14px 8px;
 }
 
 .prov-btn {
@@ -138,7 +138,7 @@
 .sidebar-filter {
   display: flex;
   gap: 6px;
-  padding: 0 14px 12px;
+  padding: 0 14px 10px;
   border-bottom: 1px solid #1e293b;
 }
 
@@ -165,29 +165,256 @@
   border-color: #38bdf8;
 }
 
-.station-list {
+/* Vùng cuộn chung chứa Cụm Tầng 3, Thống kê A4 và Danh sách Cell */
+.sidebar-scroll-body {
   flex: 1;
   overflow-y: auto;
   padding: 12px 14px 20px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
-.station-list::-webkit-scrollbar {
+.sidebar-scroll-body::-webkit-scrollbar {
   width: 6px;
 }
 
-.station-list::-webkit-scrollbar-thumb {
+.sidebar-scroll-body::-webkit-scrollbar-thumb {
   background: #334155;
   border-radius: 999px;
+}
+
+/* Tiêu đề từng phân khu trong Sidebar (Cụm Tầng 3, Thống kê A4, Danh sách Cell) */
+.sidebar-section {
+  background-color: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  padding: 10px 11px;
+}
+
+.sidebar-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sidebar-section-title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.section-count-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.section-toggle-btn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #111c30;
+  color: #94a3b8;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.section-toggle-btn:hover {
+  color: #f8fafc;
+  border-color: #38bdf8;
+}
+
+.section-empty-text {
+  margin: 8px 0 0;
+  font-size: 0.76rem;
+  color: #94a3b8;
+}
+
+/* Danh sách Cụm suy giảm Tầng 3 */
+.cluster-list {
+  margin-top: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cluster-card {
+  background-color: #111c30;
+  border: 1px solid #24324a;
+  border-left: 3px solid #ef4444;
+  border-radius: 8px;
+  padding: 9px 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cluster-card:hover {
+  border-color: #38bdf8;
+  background-color: #16233b;
+}
+
+.cluster-card.selected {
+  border-color: #38bdf8;
+  background-color: #172845;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+}
+
+.cluster-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.cluster-code {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #fca5a5;
+}
+
+.cluster-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  margin-bottom: 6px;
+}
+
+.cluster-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cluster-handover-alert {
+  margin-top: 6px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+/* Bảng Thống kê nhanh nguyên nhân gốc Tầng 2 (A4) */
+.a4-stats-box {
+  margin-top: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.a4-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+}
+
+.a4-summary-item {
+  background: #111c30;
+  border: 1px solid #1e293b;
+  border-radius: 7px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+}
+
+.a4-summary-item span {
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+
+.a4-summary-item strong {
+  font-size: 0.95rem;
+  color: #38bdf8;
+  margin-top: 2px;
+}
+
+.a4-flag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.a4-flag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #111c30;
+  border: 1px solid #1e293b;
+}
+
+.a4-flag-row.has-error {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.a4-flag-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.a4-flag-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.a4-action-tag {
+  font-size: 0.65rem;
+  font-weight: 600;
+}
+
+.a4-action-tag.action-remote {
+  color: #38bdf8;
+}
+
+.a4-action-tag.action-field {
+  color: #fca5a5;
+}
+
+.a4-flag-count {
+  min-width: 24px;
+  text-align: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+/* Danh sách thẻ Trạm & 3 Cell con */
+.station-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.station-list-header {
+  padding: 2px 2px 0;
 }
 
 .sidebar-status {
   text-align: center;
   color: #94a3b8;
-  font-size: 0.86rem;
-  margin-top: 24px;
+  font-size: 0.84rem;
+  margin-top: 16px;
 }
 
 .station-card {
@@ -236,8 +463,23 @@
 
 .station-meta-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+  margin-bottom: 8px;
+}
+
+.sibling-cells-row {
+  margin-top: 2px;
   margin-bottom: 10px;
+}
+
+.sibling-pill {
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.sibling-pill.current-cell {
+  border-color: #38bdf8;
 }
 
 .meta-pill {
@@ -316,10 +558,92 @@
   margin-top: 2px;
 }
 
+/* Nút bấm Dự báo AI và hộp hiển thị kết quả trên thẻ Cell */
+.station-ai-actions {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ai-predict-btn {
+  padding: 5px 11px;
+  border-radius: 6px;
+  border: 1px solid #0284c7;
+  background: rgba(2, 132, 199, 0.2);
+  color: #38bdf8;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ai-predict-btn:hover:not(:disabled) {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.ai-predict-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.ai-result-box {
+  margin-top: 8px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: #0b1220;
+  border: 1px solid #334155;
+  font-size: 0.73rem;
+  color: #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ai-result-box.ai-risk-high {
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.ai-result-box.ai-risk-medium {
+  border-color: rgba(245, 158, 11, 0.5);
+}
+
+.ai-result-box.ai-risk-low {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.ai-result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: #f8fafc;
+}
+
+.ai-prob-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.ai-result-line {
+  line-height: 1.35;
+}
+
+.ai-result-source {
+  font-size: 0.66rem;
+  color: #94a3b8;
+}
+
 @media (max-width: 960px) {
   .sidebar-container {
     width: 100%;
-    height: 44vh;
+    height: 48vh;
     border-right: none;
     border-bottom: 1px solid #1e293b;
   }
