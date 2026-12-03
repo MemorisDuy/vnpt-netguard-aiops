@@ -44,8 +44,8 @@ function buildLocalA4Breakdown(stationList = [], provinceCode = "ALL") {
     provinceCode === "ALL"
       ? stationList
       : stationList.filter(
-          (item) => String(item.province_code || "").toUpperCase() === provinceCode
-        );
+        (item) => String(item.province_code || "").toUpperCase() === provinceCode
+      );
 
   const validFlagSet = new Set(A4_CATALOG.map((item) => item.flag));
   const flagCellSets = {};
@@ -145,8 +145,14 @@ function App() {
     }
   }, [preferMode]);
 
+  // Tự động tải dữ liệu khi khởi tạo hoặc thay đổi chế độ API/Mock
   useEffect(() => {
-    loadStations();
+    const timer = setTimeout(() => {
+      loadStations();
+    }, 0);
+
+    // Hủy lịch tải dữ liệu nếu effect được dọn dẹp
+    return () => clearTimeout(timer);
   }, [loadStations]);
 
   // 4. Tải thống kê 7 cờ nguyên nhân gốc Tầng 2 (A4) theo tỉnh đang chọn từ API của Võ Anh Thao
