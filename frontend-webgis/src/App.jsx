@@ -387,25 +387,24 @@ function App() {
               <strong className="kpi-card-value">{kpiSummary.stableCells}</strong>
             </div>
           </div>
+
+          {/* Dải Telemetry hạ tầng thời gian thực chuẩn phòng điều khiển NOC */}
+          <div className="noc-telemetry-bar">
+            <span className="telemetry-item">
+              <i className="telemetry-led" /> CORE BACKBONE: 100 Gbps OPTIC
+            </span>
+            <span className="telemetry-sep">•</span>
+            <span className="telemetry-item">AI ENGINE: XGBoost A1 + LSTM A4</span>
+            <span className="telemetry-sep">•</span>
+            <span className="telemetry-item">POSTGIS SPATIAL: 4 TỈNH ĐỒNG BỘ</span>
+            <span className="telemetry-sep">•</span>
+            <span className="telemetry-item">
+              SECTORS ONLINE: {kpiSummary.totalCells}/{kpiSummary.totalCells}
+            </span>
+          </div>
         </header>
 
         <main className="app-main">
-          <div className="map-toolbar">
-            <h2>Bản đồ giám sát mạng thời gian thực</h2>
-            <div className="region-jumps">
-              {REGION_PRESETS.map((region) => (
-                <button
-                  key={region.code}
-                  type="button"
-                  className={`region-btn ${selectedProvince === region.code ? "active" : ""}`}
-                  onClick={() => handleProvinceJump(region.code)}
-                >
-                  {region.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Truyền trực tiếp prop clusters và trạng thái chọn vùng sang MapContainer của Võ Ngọc Quý */}
           <MapContainer
             stations={filteredStations}

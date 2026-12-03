@@ -20,6 +20,8 @@ import "./MapContainer.css";
 import HeatmapLayer from "./HeatmapLayer";
 // Import lớp khoanh vùng suy giảm Tầng 3 - Tuần 5
 import ClusterZoneLayer from "./ClusterZoneLayer";
+// Import lớp hiệu ứng đường truyền cáp quang & sóng 4G LTE
+import NetworkTelemetryLayer from "./NetworkTelemetryLayer";
 // Import lớp ghi chú chủ quyền trên bản đồ
 import SovereigntyLayer from "./SovereigntyLayer";
 import { RISK_COLOR_MAP, RISK_LABEL_VN_MAP } from "../../services/api";
@@ -101,8 +103,43 @@ function MapContainer({
 
   // Tuần 5: Quản lý bật/tắt lớp khoanh vùng suy giảm
   const [showClusterZones, setShowClusterZones] = useState(true);
+
+  // Chế độ bản đồ 3D Tactical Dark (mặc định) hoặc Bản đồ sáng OSM
+  const [darkMap, setDarkMap] = useState(true);
+
+  // Hiệu ứng đường truyền cáp quang & sóng radar 4G LTE
+  const [showTelemetry, setShowTelemetry] = useState(true);
+
+  // Chế độ góc nhìn bàn sa bàn 3D nghiêng (Isometric Command Table)
+  const [is3DView, setIs3DView] = useState(false);
+
+  // Sắp xếp thứ tự vẽ: Xanh (0) -> Vàng Kỹ thuật (1) -> Đỏ Vận hành (2)
+  // để chấm Đỏ & Vàng luôn nổi lên trên cùng, không bao giờ bị chấm Xanh che khuất
+  const sortedStations = [...stations].sort((a, b) => {
+    const getPriority = (item) => {
+      const rule = String(item.a1_rule_group || "").toLowerCase();
+      if (rule === "a1_rule_vh") return 2;
+      if (rule === "a1_rule_kt") return 1;
+      const r = String(item.risk_level || "LOW").toUpperCase();
+      if (r === "HIGH") return 2;
+      if (r === "MEDIUM") return 1;
+      return 0;
+    };
+    return getPriority(a) - getPriority(b);
+  });
+
   return (
-    <div className="map-wrapper">
+    <div
+      className={`map-wrapper ${darkMap ? "tactical-dark" : "tactical-light"} ${
+        is3DView ? "map-3d-active" : ""
+      }`}
+    >
+      {/* 4 góc khung ngắm chiến thuật 3D HUD */}
+      <span className="hud-corner hud-tl" aria-hidden="true" />
+      <span className="hud-corner hud-tr" aria-hidden="true" />
+      <span className="hud-corner hud-bl" aria-hidden="true" />
+      <span className="hud-corner hud-br" aria-hidden="true" />
+
       {/* Thanh trạng thái nổi góc trên bên trái bản đồ */}
       <div className="map-overlay-top">
         <div className={`source-pill ${dataSource === "API" ? "pill-live" : "pill-fallback"}`}>
@@ -117,10 +154,31 @@ function MapContainer({
         <div className="map-overlay-actions">
           <button
             type="button"
+            className={`map-ctrl-btn ${is3DView ? "active" : ""}`}
+            onClick={() => setIs3DView((prev) => !prev)}
+          >
+            {is3DView ? "Sa bàn 3D: Bật" : "Sa bàn 3D"}
+          </button>
+          <button
+            type="button"
+            className={`map-ctrl-btn ${showTelemetry ? "active" : ""}`}
+            onClick={() => setShowTelemetry((prev) => !prev)}
+          >
+            {showTelemetry ? "Sóng & Cáp: Bật" : "Sóng & Cáp"}
+          </button>
+          <button
+            type="button"
+            className={`map-ctrl-btn ${darkMap ? "active" : ""}`}
+            onClick={() => setDarkMap((prev) => !prev)}
+          >
+            {darkMap ? "Bản đồ Tối" : "Bản đồ Sáng"}
+          </button>
+          <button
+            type="button"
             className={`map-ctrl-btn ${showHeatmap ? "active" : ""}`}
             onClick={() => setShowHeatmap((prev) => !prev)}
           >
-            {showHeatmap ? "Ẩn vùng nhiệt" : "Hiện vùng nhiệt"}
+            {showHeatmap ? "Vùng nhiệt" : "Bật vùng nhiệt"}
           </button>
           {/* Nút bật/tắt lớp khoanh vùng suy giảm Tầng 3 */}
           <button
@@ -128,9 +186,7 @@ function MapContainer({
             className={`map-ctrl-btn ${showClusterZones ? "active" : ""}`}
             onClick={() => setShowClusterZones((prev) => !prev)}
           >
-            {showClusterZones
-              ? "Ẩn vùng suy giảm"
-              : "Hiện vùng suy giảm"}
+            {showClusterZones ? "Vùng suy giảm" : "Bật vùng suy giảm"}
           </button>
 
           {dataSource !== "API" && onRetryApi && (
@@ -164,16 +220,20 @@ function MapContainer({
         scrollWheelZoom={true}
         className="network-map"
       >
+        {/* Nền bản đồ OpenStreetMap đầy đủ màu sắc đường phố & sông ngòi */}
         <TileLayer
-          attribution="&copy; OpenStreetMap contributors"
+          attribution="&copy; OpenStreetMap contributors — VNPT NetGuard Web GIS"
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          maxZoom={18}
         />
 
         <ZoomControl position="bottomright" />
 
         <MapViewportController selectedStation={selectedStation} mapFocus={mapFocus} />
 
-        <HeatmapLayer stations={stations} visible={showHeatmap} />
+        <HeatmapLayer stations={sortedStations} visible={showHeatmap} />
+        {/* Lớp hiệu ứng đường truyền cáp quang liên tỉnh & sóng radar 4G LTE */}
+        <NetworkTelemetryLayer stations={sortedStations} visible={showTelemetry} />
         {/* Tuần 5: Lớp khoanh vùng khu vực suy giảm Tầng 3 */}
         <ClusterZoneLayer
           clusters={clusters}
@@ -181,19 +241,24 @@ function MapContainer({
           selectedCluster={selectedCluster}
           onSelectCluster={onSelectCluster}
         />
-        {/* Lớp ghi chú chủ quyền trên bản đồ */}
-        <SovereigntyLayer />
+        {/* Lớp chủ quyền Việt Nam (tự động che kín mọi chữ nước ngoài ở Hoàng Sa, Trường Sa, Biển Đông) */}
+        <SovereigntyLayer darkMap={darkMap} />
 
-        {/* Render từng điểm trạm / cell lên bản đồ */}
-        {stations.map((station, index) => {
+        {/* Render từng điểm trạm / cell lên bản đồ (Đỏ & Vàng luôn nổi trên Xanh) */}
+        {sortedStations.map((station, index) => {
           const riskKey = String(station.risk_level || "LOW").toUpperCase();
+          const ruleGroup = String(station.a1_rule_group || "").toLowerCase();
           const riskColor =
-            RISK_COLOR_MAP[riskKey] ||
-            (riskKey === "HIGH"
-              ? "#ef4444"
-              : riskKey === "MEDIUM"
-                ? "#f59e0b"
-                : "#22c55e");
+            ruleGroup === "a1_rule_kt"
+              ? "#ffb020"
+              : ruleGroup === "a1_rule_vh"
+                ? "#ff3b5c"
+                : RISK_COLOR_MAP[riskKey] ||
+                  (riskKey === "HIGH"
+                    ? "#ff3b5c"
+                    : riskKey === "MEDIUM"
+                      ? "#ffb020"
+                      : "#00e5a0");
 
           const riskLabel =
             RISK_LABEL_VN_MAP[riskKey] ||

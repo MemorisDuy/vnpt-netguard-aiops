@@ -7,8 +7,12 @@
 import { Circle, Tooltip } from "react-leaflet";
 
 // Quy định màu sắc chuẩn trung tâm điều hành mạng (NOC)
-function getRiskColor(risk) {
-  const key = String(risk || "LOW").toUpperCase();
+function getRiskColor(station) {
+  const ruleGroup = String(station?.a1_rule_group || "").toLowerCase();
+  if (ruleGroup === "a1_rule_kt") return "#f59e0b";
+  if (ruleGroup === "a1_rule_vh") return "#ef4444";
+
+  const key = String(station?.risk_level || "LOW").toUpperCase();
   if (key === "HIGH") return "#ef4444";
   if (key === "MEDIUM") return "#f59e0b";
   return "#22c55e";
@@ -16,9 +20,9 @@ function getRiskColor(risk) {
 
 function getRiskRadius(risk) {
   const key = String(risk || "LOW").toUpperCase();
-  if (key === "HIGH") return 1400;
-  if (key === "MEDIUM") return 1000;
-  return 650;
+  if (key === "HIGH") return 900;
+  if (key === "MEDIUM") return 650;
+  return 420;
 }
 
 // Vẽ vùng phủ rủi ro động theo danh sách trạm/cell đang hiển thị trên bản đồ
@@ -37,7 +41,7 @@ function HeatmapLayer({ stations = [], visible = true }) {
           return null;
         }
 
-        const color = getRiskColor(station.risk_level);
+        const color = getRiskColor(station);
 
         return (
           <Circle
@@ -47,9 +51,9 @@ function HeatmapLayer({ stations = [], visible = true }) {
             pathOptions={{
               color: color,
               fillColor: color,
-              fillOpacity: station.risk_level === "HIGH" ? 0.28 : 0.18,
-              weight: 1.5,
-              opacity: 0.7,
+              fillOpacity: station.risk_level === "HIGH" ? 0.14 : 0.08,
+              weight: 1,
+              opacity: 0.45,
             }}
           >
             <Tooltip direction="top" sticky>

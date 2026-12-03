@@ -17,12 +17,12 @@ const PROVINCE_OPTIONS = [
   { code: "HCM", label: "TP.HCM (HCM)" },
 ];
 
-// Danh sách các nút lọc theo Nhóm lỗi quy chuẩn VNPT NET Tầng 1 (A1)
-const RULE_GROUP_OPTIONS = [
-  { code: "ALL", label: "Tất cả nhóm lỗi" },
-  { code: "A1_rule_vh", label: "Vận hành (A1_vh)" },
-  { code: "A1_rule_kt", label: "Kỹ thuật (A1_kt)" },
-  { code: "NORMAL", label: "Ổn định" },
+// Danh sách 3 nút lọc màu trực quan + Tất cả (Tầng 1 A1 VNPT NET)
+const COLOR_FILTER_OPTIONS = [
+  { code: "ALL", label: "Tất cả", dotClass: "led-all" },
+  { code: "A1_rule_vh", label: "Vận hành", dotClass: "led-red" },
+  { code: "A1_rule_kt", label: "Kỹ thuật", dotClass: "led-yellow" },
+  { code: "NORMAL", label: "Ổn định", dotClass: "led-green" },
 ];
 
 // Hàm dự báo dự phòng cục bộ theo ngưỡng KPI VNPT NET khi Backend cổng 5000 chưa bật
@@ -65,7 +65,6 @@ const Sidebar = ({
   allStations = [],
   totalCount = 0,
   totalStationNodes = 0,
-  selectedRisk = "ALL",
   onRiskChange,
   selectedProvince = "ALL",
   onProvinceChange,
@@ -82,10 +81,28 @@ const Sidebar = ({
   loading = false,
   dataSource = "MOCK",
 }) => {
-  // Trạng thái thu gọn / mở rộng 2 bảng mới và kết quả Dự báo AI theo từng Cell
-  const [showClusters, setShowClusters] = useState(true);
-  const [showA4Stats, setShowA4Stats] = useState(true);
+  // 3 Tab điều khiển gọn gàng chuẩn NOC: Cell & AI | Cụm Tầng 3 | Lỗi A4
+  const [activeTab, setActiveTab] = useState("cells");
   const [aiPredictions, setAiPredictions] = useState({});
+
+  // Đếm nhanh số lượng 3 màu (Đỏ VH / Vàng KT / Xanh Ổn định) theo tỉnh đang chọn
+  const colorCounts = useMemo(() => {
+    const base =
+      selectedProvince === "ALL"
+        ? allStations
+        : allStations.filter(
+            (s) => String(s.province_code || "").toUpperCase() === selectedProvince
+          );
+    let vh = 0;
+    let kt = 0;
+    let normal = 0;
+    base.forEach((s) => {
+      if (s.a1_rule_group === "A1_rule_vh") vh += 1;
+      else if (s.a1_rule_group === "A1_rule_kt") kt += 1;
+      else normal += 1;
+    });
+    return { ALL: base.length, A1_rule_vh: vh, A1_rule_kt: kt, NORMAL: normal };
+  }, [allStations, selectedProvince]);
 
   // Hàm chuyển mã mức độ rủi ro sang tiếng Việt hiển thị trên Badge
   const getRiskLabel = (riskLevel) => {
@@ -205,71 +222,55 @@ const Sidebar = ({
         ))}
       </div>
 
-      {/* 4. Bộ lọc theo Nhóm lỗi VNPT (A1_rule_vh - Vận hành, A1_rule_kt - Kỹ thuật) */}
-      <div className="sidebar-province-bar">
-        {RULE_GROUP_OPTIONS.map((rule) => (
+      {/* 4. Thanh 3 nút lọc màu LED trực quan (Đỏ Vận hành | Vàng Kỹ thuật | Xanh Ổn định) */}
+      <div className="color-filter-bar">
+        {COLOR_FILTER_OPTIONS.map((opt) => (
           <button
-            key={rule.code}
+            key={opt.code}
             type="button"
-            className={`prov-btn ${selectedRuleGroup === rule.code ? "active" : ""}`}
-            onClick={() => onRuleGroupChange && onRuleGroupChange(rule.code)}
+            className={`color-led-btn ${opt.dotClass} ${selectedRuleGroup === opt.code ? "active" : ""}`}
+            onClick={() => {
+              if (onRiskChange) onRiskChange("ALL");
+              if (onRuleGroupChange) onRuleGroupChange(opt.code);
+            }}
           >
-            {rule.label}
+            <span className={`led-dot ${opt.dotClass}`} />
+            <span className="led-label">{opt.label}</span>
+            <span className="led-count">{colorCounts[opt.code] ?? 0}</span>
           </button>
         ))}
       </div>
 
-      {/* 5. Thanh lọc theo mức độ rủi ro (ALL / HIGH / MEDIUM / LOW) */}
-      <div className="sidebar-filter">
+      {/* 5. Thanh chuyển 3 Tab gọn gàng (Cell & AI | Cụm Tầng 3 | Lỗi A4) */}
+      <div className="sidebar-tabs">
         <button
           type="button"
-          className={`filter-btn ${selectedRisk === "ALL" ? "active" : ""}`}
-          onClick={() => onRiskChange && onRiskChange("ALL")}
+          className={`sidebar-tab-btn ${activeTab === "cells" ? "active" : ""}`}
+          onClick={() => setActiveTab("cells")}
         >
-          Tất cả
+          Cell &amp; AI <span className="tab-badge">{stations.length}</span>
         </button>
         <button
           type="button"
-          className={`filter-btn filter-high ${selectedRisk === "HIGH" ? "active" : ""}`}
-          onClick={() => onRiskChange && onRiskChange("HIGH")}
+          className={`sidebar-tab-btn ${activeTab === "clusters" ? "active" : ""}`}
+          onClick={() => setActiveTab("clusters")}
         >
-          Cao
+          Cụm Tầng 3 <span className="tab-badge">{clusters.length}</span>
         </button>
         <button
           type="button"
-          className={`filter-btn filter-medium ${selectedRisk === "MEDIUM" ? "active" : ""}`}
-          onClick={() => onRiskChange && onRiskChange("MEDIUM")}
+          className={`sidebar-tab-btn ${activeTab === "a4" ? "active" : ""}`}
+          onClick={() => setActiveTab("a4")}
         >
-          Cảnh báo
-        </button>
-        <button
-          type="button"
-          className={`filter-btn filter-low ${selectedRisk === "LOW" ? "active" : ""}`}
-          onClick={() => onRiskChange && onRiskChange("LOW")}
-        >
-          An toàn
+          Lỗi A4 <span className="tab-badge">{a4List.length}</span>
         </button>
       </div>
 
-      {/* Vùng cuộn chung chứa: Cụm suy giảm Tầng 3 + Thống kê A4 Tầng 2 + Danh sách Cell */}
+      {/* Vùng cuộn hiển thị đúng 1 Tab đang chọn — không bị rối */}
       <div className="sidebar-scroll-body">
-        {/* 6. Mục Khu vực suy giảm tập trung (Tầng 3 - PostGIS Clustering) */}
-        <section className="sidebar-section">
-          <div className="sidebar-section-header">
-            <h3 className="sidebar-section-title">
-              Khu vực suy giảm tập trung (Tầng 3)
-              <span className="section-count-badge">{clusters.length}</span>
-            </h3>
-            <button
-              type="button"
-              className="section-toggle-btn"
-              onClick={() => setShowClusters((prev) => !prev)}
-            >
-              {showClusters ? "Thu gọn" : "Mở rộng"}
-            </button>
-          </div>
-
-          {showClusters && (
+        {/* TAB 2: Khu vực suy giảm tập trung (Tầng 3 - PostGIS Clustering) */}
+        {activeTab === "clusters" && (
+          <section className="sidebar-section">
             <div className="cluster-list">
               {clusters.length === 0 ? (
                 <p className="section-empty-text">
@@ -324,25 +325,12 @@ const Sidebar = ({
                 })
               )}
             </div>
-          )}
-        </section>
+          </section>
+        )}
 
-        {/* 7. Mục Thống kê nhanh nguyên nhân gốc Tầng 2 (7 cờ A4 của Võ Anh Thao) */}
-        <section className="sidebar-section">
-          <div className="sidebar-section-header">
-            <h3 className="sidebar-section-title">
-              Thống kê nguyên nhân gốc A4 (Tầng 2)
-            </h3>
-            <button
-              type="button"
-              className="section-toggle-btn"
-              onClick={() => setShowA4Stats((prev) => !prev)}
-            >
-              {showA4Stats ? "Thu gọn" : "Mở rộng"}
-            </button>
-          </div>
-
-          {showA4Stats && (
+        {/* TAB 3: Thống kê nhanh nguyên nhân gốc Tầng 2 (7 cờ A4 của Võ Anh Thao) */}
+        {activeTab === "a4" && (
+          <section className="sidebar-section">
             <div className="a4-stats-box">
               <div className="a4-summary-strip">
                 <div className="a4-summary-item">
@@ -381,26 +369,20 @@ const Sidebar = ({
                 })}
               </div>
             </div>
-          )}
-        </section>
+          </section>
+        )}
 
-        {/* 8. Danh sách thẻ Trạm và 3 Cell con (CELL_NAME) kèm nút Dự báo AI */}
-        <div className="station-list">
-          <div className="sidebar-section-header station-list-header">
-            <h3 className="sidebar-section-title">
-              Danh sách Trạm &amp; 3 Cell 4G LTE
-              <span className="section-count-badge">{stations.length}</span>
-            </h3>
-          </div>
+        {/* TAB 1: Danh sách thẻ Trạm và 3 Cell con (CELL_NAME) kèm nút Dự báo AI */}
+        {activeTab === "cells" && (
+          <div className="station-list">
+            {loading && <p className="sidebar-status">Đang đồng bộ danh sách trạm và cell...</p>}
 
-          {loading && <p className="sidebar-status">Đang đồng bộ danh sách trạm và cell...</p>}
+            {!loading && stations.length === 0 && (
+              <p className="sidebar-status">Không tìm thấy trạm/cell khớp bộ lọc hiện tại.</p>
+            )}
 
-          {!loading && stations.length === 0 && (
-            <p className="sidebar-status">Không tìm thấy trạm/cell khớp bộ lọc hiện tại.</p>
-          )}
-
-          {!loading &&
-            stations.map((station) => {
+            {!loading &&
+              stations.map((station) => {
               const cellKey = String(station.id ?? station.cell_name ?? station.station_code);
               const riskKey = String(station.risk_level || "LOW").toLowerCase();
               const isSelected =
@@ -414,11 +396,15 @@ const Sidebar = ({
               const siblingCells = cellsByNodeName[nodeKey] || [];
               const aiState = aiPredictions[cellKey];
               const aiPred = aiState?.result?.prediction;
-              const aiRiskPercent =
+              const rawRiskPercent =
                 aiPred?.risk_percent ??
                 (aiPred?.risk_probability !== undefined
                   ? Math.round(Number(aiPred.risk_probability) * 100)
                   : null);
+              const aiRiskPercent =
+                rawRiskPercent !== null
+                  ? String(rawRiskPercent).replace(/%/g, "").trim()
+                  : null;
 
               return (
                 <div
@@ -553,7 +539,8 @@ const Sidebar = ({
                 </div>
               );
             })}
-        </div>
+          </div>
+        )}
       </div>
     </aside>
   );

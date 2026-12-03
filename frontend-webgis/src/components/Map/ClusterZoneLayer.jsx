@@ -139,11 +139,11 @@ function ClusterZoneLayer({
               },
             }}
           >
-            {/* 9. Nhãn hiển thị số Cell bị suy giảm */}
+            {/* 9. Nhãn hiển thị khi rê chuột vào vùng cụm (tránh che phủ bản đồ) */}
             <Tooltip
-              permanent
-              direction="center"
-              opacity={1}
+              sticky
+              direction="top"
+              opacity={0.96}
               className="cluster-zone-label"
             >
               <div>

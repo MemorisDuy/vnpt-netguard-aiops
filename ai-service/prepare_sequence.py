@@ -1,4 +1,4 @@
-"""Chuẩn bị chuỗi NIST RAN cho học sâu. Tác giả: Nguyễn Thị Thanh Thủy."""
+"""Chuẩn bị chuỗi NIST RAN cho học sâu. Tác giả: Nguyễn Thị Thanh Thúy."""
 import argparse
 import json
 from pathlib import Path

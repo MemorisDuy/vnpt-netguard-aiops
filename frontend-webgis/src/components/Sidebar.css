@@ -4,66 +4,69 @@
  * ============================================================================== */
 
 .sidebar-container {
-  width: 390px;
+  width: 342px;
   height: 100vh;
-  background-color: #0b1220;
+  background: linear-gradient(180deg, #070f1e 0%, #050a14 100%);
   color: #f8fafc;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid #1e293b;
+  border-right: 1px solid rgba(56, 189, 248, 0.18);
   font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
   box-sizing: border-box;
   flex-shrink: 0;
+  box-shadow: 6px 0 24px rgba(2, 6, 23, 0.45);
+  z-index: 15;
 }
 
 .sidebar-header {
-  padding: 16px 18px 14px;
-  background: linear-gradient(135deg, #0f172a, #172554);
-  border-bottom: 1px solid #1e293b;
+  padding: 12px 14px 10px;
+  background: linear-gradient(135deg, rgba(13, 27, 54, 0.95), rgba(15, 38, 82, 0.85));
+  border-bottom: 1px solid rgba(56, 189, 248, 0.18);
 }
 
 .sidebar-brand-row {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
 }
 
 .sidebar-brand-badge {
-  width: 42px;
-  height: 36px;
-  border-radius: 9px;
-  background: #0284c7;
-  color: #ffffff;
-  font-size: 12px;
+  width: 36px;
+  height: 32px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #0284c7, #38bdf8);
+  color: #04101e;
+  font-size: 11px;
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
   letter-spacing: 0.5px;
   flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(56, 189, 248, 0.35);
 }
 
 .sidebar-title {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: 1rem;
   color: #f8fafc;
   font-weight: 700;
 }
 
 .sidebar-subtitle {
-  margin: 2px 0 0;
-  font-size: 0.78rem;
+  margin: 1px 0 0;
+  font-size: 0.72rem;
   color: #94a3b8;
 }
 
 .sidebar-counter-row {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   color: #cbd5e1;
 }
 
@@ -157,6 +160,150 @@
 
 .filter-btn:hover {
   background-color: #1e293b;
+}
+
+/* Thanh 3 nút lọc màu LED trực quan + Tất cả (3D Tactical HUD) */
+.color-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 14px 10px;
+}
+
+.color-led-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: linear-gradient(160deg, rgba(16, 29, 54, 0.85), rgba(8, 15, 30, 0.92));
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.color-led-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #f8fafc;
+}
+
+.color-led-btn.active.led-all {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.35), rgba(14, 165, 233, 0.18));
+  color: #e0f2fe;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.35);
+}
+
+.color-led-btn.active.led-red {
+  border-color: #ff3b5c;
+  background: linear-gradient(135deg, rgba(255, 59, 92, 0.32), rgba(153, 27, 27, 0.2));
+  color: #ffe4e6;
+  box-shadow: 0 0 14px rgba(255, 59, 92, 0.35);
+}
+
+.color-led-btn.active.led-yellow {
+  border-color: #ffb020;
+  background: linear-gradient(135deg, rgba(255, 176, 32, 0.3), rgba(146, 64, 14, 0.2));
+  color: #fef3c7;
+  box-shadow: 0 0 14px rgba(255, 176, 32, 0.35);
+}
+
+.color-led-btn.active.led-green {
+  border-color: #00e5a0;
+  background: linear-gradient(135deg, rgba(0, 229, 160, 0.28), rgba(6, 95, 70, 0.2));
+  color: #d1fae5;
+  box-shadow: 0 0 14px rgba(0, 229, 160, 0.35);
+}
+
+.led-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.led-dot.led-all {
+  background: #38bdf8;
+  box-shadow: 0 0 8px #38bdf8;
+}
+
+.led-dot.led-red {
+  background: #ff3b5c;
+  box-shadow: 0 0 8px #ff3b5c;
+}
+
+.led-dot.led-yellow {
+  background: #ffb020;
+  box-shadow: 0 0 8px #ffb020;
+}
+
+.led-dot.led-green {
+  background: #00e5a0;
+  box-shadow: 0 0 8px #00e5a0;
+}
+
+.led-label {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.led-count {
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.75);
+  color: #f8fafc;
+}
+
+/* Thanh 3 Tab điều khiển gọn gàng */
+.sidebar-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 0 14px 10px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+}
+
+.sidebar-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.16);
+  background: rgba(10, 19, 36, 0.85);
+  color: #94a3b8;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.sidebar-tab-btn:hover {
+  color: #f8fafc;
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.sidebar-tab-btn.active {
+  background: linear-gradient(135deg, #0284c7, #0ea5e9);
+  border-color: #7dd3fc;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.4);
+}
+
+.tab-badge {
+  font-size: 0.66rem;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.45);
+  color: inherit;
 }
 
 .filter-btn.active {
