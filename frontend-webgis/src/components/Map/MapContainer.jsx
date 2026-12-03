@@ -18,6 +18,8 @@ import "leaflet/dist/leaflet.css";
 import "./MapContainer.css";
 
 import HeatmapLayer from "./HeatmapLayer";
+// Import lớp khoanh vùng suy giảm Tầng 3 - Tuần 5
+import ClusterZoneLayer from "./ClusterZoneLayer";
 // Import lớp ghi chú chủ quyền trên bản đồ
 import SovereigntyLayer from "./SovereigntyLayer";
 import { RISK_COLOR_MAP, RISK_LABEL_VN_MAP } from "../../services/api";
@@ -88,9 +90,17 @@ function MapContainer({
   loading = false,
   onRetryApi,
   mapFocus = null,
+
+  // Tuần 5: Tiếp nhận dữ liệu cụm suy giảm từ App.jsx của Minh Trường
+  clusters = [],
+  selectedCluster = null,
+  onSelectCluster,
 }) {
+  // Quản lý bật/tắt lớp vùng nhiệt
   const [showHeatmap, setShowHeatmap] = useState(true);
 
+  // Tuần 5: Quản lý bật/tắt lớp khoanh vùng suy giảm
+  const [showClusterZones, setShowClusterZones] = useState(true);
   return (
     <div className="map-wrapper">
       {/* Thanh trạng thái nổi góc trên bên trái bản đồ */}
@@ -100,8 +110,8 @@ function MapContainer({
           {loading
             ? "Đang đồng bộ Backend API..."
             : dataSource === "API"
-            ? "Trực tuyến: Backend API (Port 5000)"
-            : "Chế độ Dự phòng: Dữ liệu mẫu VNPT NET"}
+              ? "Trực tuyến: Backend API (Port 5000)"
+              : "Chế độ Dự phòng: Dữ liệu mẫu VNPT NET"}
         </div>
 
         <div className="map-overlay-actions">
@@ -111,6 +121,16 @@ function MapContainer({
             onClick={() => setShowHeatmap((prev) => !prev)}
           >
             {showHeatmap ? "Ẩn vùng nhiệt" : "Hiện vùng nhiệt"}
+          </button>
+          {/* Nút bật/tắt lớp khoanh vùng suy giảm Tầng 3 */}
+          <button
+            type="button"
+            className={`map-ctrl-btn ${showClusterZones ? "active" : ""}`}
+            onClick={() => setShowClusterZones((prev) => !prev)}
+          >
+            {showClusterZones
+              ? "Ẩn vùng suy giảm"
+              : "Hiện vùng suy giảm"}
           </button>
 
           {dataSource !== "API" && onRetryApi && (
@@ -154,6 +174,13 @@ function MapContainer({
         <MapViewportController selectedStation={selectedStation} mapFocus={mapFocus} />
 
         <HeatmapLayer stations={stations} visible={showHeatmap} />
+        {/* Tuần 5: Lớp khoanh vùng khu vực suy giảm Tầng 3 */}
+        <ClusterZoneLayer
+          clusters={clusters}
+          visible={showClusterZones}
+          selectedCluster={selectedCluster}
+          onSelectCluster={onSelectCluster}
+        />
         {/* Lớp ghi chú chủ quyền trên bản đồ */}
         <SovereigntyLayer />
 
@@ -165,16 +192,16 @@ function MapContainer({
             (riskKey === "HIGH"
               ? "#ef4444"
               : riskKey === "MEDIUM"
-              ? "#f59e0b"
-              : "#22c55e");
+                ? "#f59e0b"
+                : "#22c55e");
 
           const riskLabel =
             RISK_LABEL_VN_MAP[riskKey] ||
             (riskKey === "HIGH"
               ? "Nguy cơ cao"
               : riskKey === "MEDIUM"
-              ? "Cảnh báo"
-              : "An toàn");
+                ? "Cảnh báo"
+                : "An toàn");
 
           const lat = Number(station.latitude);
           const lng = Number(station.longitude);

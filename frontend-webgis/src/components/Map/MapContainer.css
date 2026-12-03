@@ -316,3 +316,26 @@
 .leaflet-tooltip.sovereignty-label::before {
     display: none;
 }
+/* ==========================================================
+   LỚP KHOANH VÙNG SUY GIẢM TẦNG 3 - TUẦN 5
+   Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
+   ========================================================== */
+
+/* Định dạng nhãn thông tin cụm suy giảm */
+.leaflet-tooltip.cluster-zone-label {
+  background: rgba(255, 255, 255, 0.95);
+  color: #991b1b;
+  border: 1px solid #ef4444;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.15);
+  pointer-events: none;
+}
+
+/* Ẩn mũi tên mặc định của Tooltip */
+.leaflet-tooltip.cluster-zone-label::before {
+  display: none;
+}
