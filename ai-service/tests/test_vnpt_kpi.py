@@ -8,7 +8,7 @@ SERVICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SERVICE))
 
 from generate_vnpt_simulated import TRAIN_START, VALIDATION_START, TEST_START, generate
-from vnpt_kpi_etl import DB_COLUMNS, snapshot
+from vnpt_kpi_etl import DB_COLUMNS, add_cqi_metrics, seed_rows_from_init_sql, snapshot
 from vnpt_kpi_rules import A4_FLAGS, HEADERS, a1_flags, consecutive, evaluate, weekly_mean
 
 
@@ -109,5 +109,51 @@ def test_database_snapshot(tmp_path, history):
     assert latest.cell_name.is_unique
     assert set(latest.sta_datetime) == {history.sta_datetime.max()}
     assert latest.a4_flags.str.contains("A4_rrcincrease", regex=False).sum() == 2
+    init_sql = SERVICE.parents[0] / "database" / "init.sql"
+    combined = snapshot(history, pd.read_csv(coordinates), init_sql)
+    assert len(combined) == 33
+    assert combined.cell_name.is_unique
+    seeded = seed_rows_from_init_sql(init_sql)
+    assert seeded.azimuth_deg.isna().all()
+    assert seeded.cqi_bad_ratio.isna().all()
+    assert seeded.loc[seeded.cell_name.eq("4G-CTH013M11-BTE"), "coverage_issue"].iloc[0] == "CONGESTION"
     with pytest.raises(ValueError, match="coordinates"):
         snapshot(history, pd.read_csv(coordinates).iloc[1:])
+
+
+def test_cqi_weighted_average_bad_ratio_and_zero_denominator():
+    columns = [f"pmRadioUeRepCqiDistr_{i}" for i in range(16)]
+    row = {column: 0 for column in columns}
+    row.update({"pmRadioUeRepCqiDistr_2": 2, "pmRadioUeRepCqiDistr_8": 2})
+    raw = pd.DataFrame([{**row, "CELL_NAME": "A", "STA_DATETIME": "2025-01-01 01:00:00"},
+                        {**{column: 0 for column in columns}, "CELL_NAME": "B", "STA_DATETIME": "2025-01-01 01:00:00"}])
+    history = pd.DataFrame({"cell_name": ["A", "B"], "sta_datetime": pd.to_datetime(["2025-01-01 01:00:00"] * 2),
+                            "traffic_percent_hour": [50, 50], "user_dl_avg_thput_percent_hour": [100, 100]})
+    result = add_cqi_metrics(history, raw).set_index("cell_name")
+    assert result.loc["A", "cqi_avg"] == pytest.approx(5)
+    assert result.loc["A", "cqi_bad_ratio"] == pytest.approx(50)
+    assert result.loc["A", "coverage_issue"] == "COVERAGE_HOLE"
+    assert result.loc["B", "cqi_avg"] == 0
+    assert result.loc["B", "cqi_bad_ratio"] == 0
+    assert result.loc["B", "coverage_issue"] == "NONE"
+
+
+def test_congestion_classification_and_simulated_coverage_cases(tmp_path):
+    from vnpt_kpi_etl import add_cqi_metrics
+
+    columns = [f"pmRadioUeRepCqiDistr_{i}" for i in range(16)]
+    raw = pd.DataFrame([{**{column: (1 if i == 12 else 0) for i, column in enumerate(columns)},
+                         "CELL_NAME": name, "STA_DATETIME": "2025-01-01 01:00:00"} for name in ["A", "B"]])
+    history = pd.DataFrame({"cell_name": ["A", "B"], "sta_datetime": pd.to_datetime(["2025-01-01 01:00:00"] * 2),
+                            "traffic_percent_hour": [120, 150], "user_dl_avg_thput_percent_hour": [100, 99]})
+    result = add_cqi_metrics(history, raw)
+    assert result.coverage_issue.tolist() == ["NONE", "CONGESTION"]
+    generate(tmp_path / "raw.csv", tmp_path / "coordinates.csv")
+    coordinates = pd.read_csv(tmp_path / "coordinates.csv")
+    assert len(coordinates) == 24
+    assert coordinates.beamwidth_deg.eq(65).all()
+    generated = pd.read_csv(tmp_path / "raw.csv")
+    enriched = add_cqi_metrics(evaluate(generated), generated)
+    latest = enriched[enriched.sta_datetime.ge(TEST_START)]
+    assert latest.loc[latest.coverage_issue.eq("COVERAGE_HOLE"), "cell_name"].nunique() >= 2
+    assert latest.loc[latest.coverage_issue.eq("CONGESTION"), "cell_name"].nunique() >= 2
