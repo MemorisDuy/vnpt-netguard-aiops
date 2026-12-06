@@ -294,6 +294,65 @@ async function runTests() {
             'POST /api/analytics/predict-cell bat loi 400 khi thieu chi so KPI bat buoc'
         );
 
+        // Test 16: Xep hang uu tien thiet hai thue bao P1/P2/P3 (GET /api/priority/ranking)
+        const res16 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/priority/ranking',
+            method: 'GET'
+        });
+        assert(
+            res16.statusCode === 200 &&
+            res16.body.status === 'success' &&
+            Array.isArray(res16.body.data) &&
+            res16.body.data.length === 15 &&
+            res16.body.summary.p1_count >= 1 &&
+            res16.body.data[0].priority_score >= res16.body.data[res16.body.data.length - 1].priority_score &&
+            ['P1', 'P2', 'P3'].includes(res16.body.data[0].priority_tier),
+            'GET /api/priority/ranking xep hang dung 15 Cell suy giam theo diem uu tien P1/P2/P3 giam dan'
+        );
+
+        // Test 17: Loc bang xep hang uu tien theo tinh HCM va tier P1
+        const res17 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/priority/ranking?province=HCM&tier=P1',
+            method: 'GET'
+        });
+        assert(
+            res17.statusCode === 200 &&
+            res17.body.status === 'success' &&
+            res17.body.data.length >= 1 &&
+            res17.body.data.every((item) => item.province_code === 'HCM' && item.priority_tier === 'P1'),
+            'GET /api/priority/ranking?province=HCM&tier=P1 loc dung cac Cell khan cap tai TP.HCM'
+        );
+
+        // Test 18: Bat loi 400 khi tham so tier khong hop le
+        const res18 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/priority/ranking?tier=P9',
+            method: 'GET'
+        });
+        assert(
+            res18.statusCode === 400 &&
+            res18.body.status === 'error',
+            'GET /api/priority/ranking bat loi 400 khi tham so tier ngoai P1/P2/P3'
+        );
+
+        // Test 19: Bat loi 400 khi tham so limit vuot nguong cho phep
+        const res19 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/priority/ranking?limit=500',
+            method: 'GET'
+        });
+        assert(
+            res19.statusCode === 400 &&
+            res19.body.status === 'error',
+            'GET /api/priority/ranking bat loi 400 khi limit > 100'
+        );
+
         // ======================================================================
         // KIỂM THỬ MODULE CÂY CHẨN ĐOÁN NGUYÊN NHÂN LỖI CELL
         // Phụ trách: Võ Anh Thao - Backend Developer
@@ -358,9 +417,9 @@ async function runTests() {
             }
         };
 
-        // Test 16: Chỉ một Cell cùng trạm lỗi RRC
+        // Test 20: Chỉ một Cell cùng trạm lỗi RRC
         // Kỳ vọng: Nghi lỗi hướng ăng-ten, đề xuất đi hiện trường
-        const res16 = await requestDiagnosis([
+        const res20 = await requestDiagnosis([
             createDiagnosisCell(
                 11,
                 true,
@@ -371,19 +430,19 @@ async function runTests() {
         ]);
 
         assert(
-            res16.statusCode === 200 &&
-            res16.body.status === 'success' &&
-            res16.body.data.diagnosis === 'RRC' &&
-            res16.body.data.total_cells === 3 &&
-            res16.body.data.affected_cells === 1 &&
-            res16.body.data.department === 'Phòng Vận hành' &&
-            res16.body.data.recommendation === 'Đi hiện trường',
+            res20.statusCode === 200 &&
+            res20.body.status === 'success' &&
+            res20.body.data.diagnosis === 'RRC' &&
+            res20.body.data.total_cells === 3 &&
+            res20.body.data.affected_cells === 1 &&
+            res20.body.data.department === 'Phòng Vận hành' &&
+            res20.body.data.recommendation === 'Đi hiện trường',
             'GET /api/diagnosis/:cellName chan doan dung loi RRC khi chi mot Cell bi loi'
         );
 
-        // Test 17: Cả 3 Cell cùng trạm bị lỗi báo hiệu S1
+        // Test 21: Cả 3 Cell cùng trạm bị lỗi báo hiệu S1
         // Kỳ vọng: Nghi lỗi truyền dẫn chung của trạm
-        const res17 = await requestDiagnosis([
+        const res21 = await requestDiagnosis([
             createDiagnosisCell(
                 11,
                 true,
@@ -402,19 +461,19 @@ async function runTests() {
         ]);
 
         assert(
-            res17.statusCode === 200 &&
-            res17.body.status === 'success' &&
-            res17.body.data.diagnosis === 'S1' &&
-            res17.body.data.total_cells === 3 &&
-            res17.body.data.affected_cells === 3 &&
-            res17.body.data.department === 'Phòng Vận hành' &&
-            res17.body.data.recommendation === 'Đi hiện trường',
+            res21.statusCode === 200 &&
+            res21.body.status === 'success' &&
+            res21.body.data.diagnosis === 'S1' &&
+            res21.body.data.total_cells === 3 &&
+            res21.body.data.affected_cells === 3 &&
+            res21.body.data.department === 'Phòng Vận hành' &&
+            res21.body.data.recommendation === 'Đi hiện trường',
             'GET /api/diagnosis/:cellName chan doan dung loi S1 khi ca 3 Cell cung tram bi loi'
         );
 
-        // Test 18: Cell có tỷ lệ rớt kết nối cao và cờ E-RAB bất thường
+        // Test 22: Cell có tỷ lệ rớt kết nối cao và cờ E-RAB bất thường
         // Kỳ vọng: Chẩn đoán E-RAB và đề xuất kiểm tra từ xa trước
-        const res18 = await requestDiagnosis([
+        const res22 = await requestDiagnosis([
             createDiagnosisCell(
                 11,
                 true,
@@ -426,12 +485,12 @@ async function runTests() {
         ]);
 
         assert(
-            res18.statusCode === 200 &&
-            res18.body.status === 'success' &&
-            res18.body.data.diagnosis === 'E-RAB' &&
-            res18.body.data.kpi.service_drop_all === 8.2 &&
-            res18.body.data.department === 'Phòng Vận hành' &&
-            res18.body.data.recommendation === 'Fix từ xa',
+            res22.statusCode === 200 &&
+            res22.body.status === 'success' &&
+            res22.body.data.diagnosis === 'E-RAB' &&
+            res22.body.data.kpi.service_drop_all === 8.2 &&
+            res22.body.data.department === 'Phòng Vận hành' &&
+            res22.body.data.recommendation === 'Fix từ xa',
             'GET /api/diagnosis/:cellName chan doan dung loi E-RAB khi ty le rot ket noi cao'
         );
 

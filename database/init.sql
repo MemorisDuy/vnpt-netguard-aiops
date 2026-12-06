@@ -232,3 +232,114 @@ SELECT
     (g.h <= 3)
 FROM generate_series(1, 12) AS g(h)
 ON CONFLICT (cell_name, sta_datetime) DO NOTHING;
+
+-- ==============================================================================
+-- 8. NÂNG CẤP LƯỢC ĐỒ V2 TUẦN 6: AZIMUTH, BEAMWIDTH, CQI & PHÂN LOẠI PHỦ SÓNG
+-- Phụ trách: Nguyễn Ngọc Duy (Tech Lead & Database Architect)
+-- Đồng bộ với pipeline dữ liệu CQI/Azimuth v2 của Nguyễn Thị Thanh Thúy (PR #40)
+-- ==============================================================================
+
+-- 8.1. Mở rộng bảng network_cells (dùng ADD COLUMN IF NOT EXISTS để tương thích ngược)
+ALTER TABLE network_cells
+    ADD COLUMN IF NOT EXISTS azimuth_deg DOUBLE PRECISION DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS beamwidth_deg DOUBLE PRECISION DEFAULT 65,
+    ADD COLUMN IF NOT EXISTS cqi_avg DOUBLE PRECISION DEFAULT 12.5,
+    ADD COLUMN IF NOT EXISTS cqi_bad_ratio DOUBLE PRECISION DEFAULT 0.0,
+    ADD COLUMN IF NOT EXISTS coverage_issue VARCHAR(30) DEFAULT 'NONE';
+
+CREATE INDEX IF NOT EXISTS idx_network_cells_coverage_issue
+    ON network_cells (coverage_issue);
+
+-- 8.2. Mở rộng bảng cell_kpi_history phục vụ AI giai đoạn 2 (CQI, Time-to-Breach, XAI)
+ALTER TABLE cell_kpi_history
+    ADD COLUMN IF NOT EXISTS cqi_avg DOUBLE PRECISION DEFAULT 12.5,
+    ADD COLUMN IF NOT EXISTS cqi_bad_ratio DOUBLE PRECISION DEFAULT 0.0,
+    ADD COLUMN IF NOT EXISTS coverage_issue VARCHAR(30) DEFAULT 'NONE';
+
+-- 8.3. Cập nhật góc phương vị 3 cánh (azimuth_deg), độ mở búp sóng (beamwidth_deg = 65),
+--      chỉ số CQI và nhãn phân loại vùng phủ sóng (COVERAGE_HOLE / CONGESTION / NONE) cho đủ 33 Cell
+UPDATE network_cells AS nc
+SET
+    azimuth_deg = v.azimuth_deg,
+    beamwidth_deg = v.beamwidth_deg,
+    cqi_avg = v.cqi_avg,
+    cqi_bad_ratio = v.cqi_bad_ratio,
+    coverage_issue = v.coverage_issue
+FROM (
+    VALUES
+    -- 9 Cell mẫu chuẩn VNPT NET (Cell 11 = 0°, Cell 12 = 120°, Cell 13 = 240°)
+    ('4G-CRA032M11-CTO',   0.0, 65.0,  8.15, 24.5, 'NONE'),
+    ('4G-CRA032M12-CTO', 120.0, 65.0,  4.20, 76.0, 'COVERAGE_HOLE'),
+    ('4G-CRA032M13-CTO', 240.0, 65.0, 12.60,  0.5, 'NONE'),
+    ('4G-CTH013M11-BTE',   0.0, 65.0, 10.80, 12.5, 'CONGESTION'),
+    ('4G-CTH013M12-BTE', 120.0, 65.0, 10.20, 15.0, 'CONGESTION'),
+    ('4G-CTH013M13-BTE', 240.0, 65.0, 12.75,  0.0, 'NONE'),
+    ('4G-CPH070M11-AGG',   0.0, 65.0,  7.85, 27.0, 'NONE'),
+    ('4G-CPH070M12-AGG', 120.0, 65.0, 12.45,  1.0, 'NONE'),
+    ('4G-CPH070M13-AGG', 240.0, 65.0, 12.50,  0.8, 'NONE'),
+
+    -- 24 Cell mô phỏng 4 tỉnh (đồng bộ góc xoay thực tế từ vnpt_cell_azimuth_v2.csv)
+    ('SIM-01-11-SMA',      0.0, 65.0,  3.53, 88.0, 'COVERAGE_HOLE'),
+    ('SIM-01-12-SMA',    120.0, 65.0,  4.45, 72.0, 'COVERAGE_HOLE'),
+    ('SIM-01-13-SMA',    240.0, 65.0, 12.73,  0.0, 'NONE'),
+    ('SIM-02-11-CTO',     47.0, 65.0,  8.32, 22.0, 'NONE'),
+    ('SIM-02-12-CTO',    167.0, 65.0, 12.36,  8.0, 'CONGESTION'),
+    ('SIM-02-13-CTO',    287.0, 65.0, 12.54,  0.0, 'NONE'),
+    ('SIM-03-11-SMB',     94.0, 65.0,  3.81, 88.0, 'COVERAGE_HOLE'),
+    ('SIM-03-12-SMB',    214.0, 65.0, 12.68,  0.0, 'NONE'),
+    ('SIM-03-13-SMB',    334.0, 65.0, 12.68,  0.0, 'NONE'),
+    ('SIM-04-11-BTE',    141.0, 65.0, 11.40, 11.0, 'CONGESTION'),
+    ('SIM-04-12-BTE',    261.0, 65.0, 12.74,  0.0, 'NONE'),
+    ('SIM-04-13-BTE',     21.0, 65.0, 12.37,  0.0, 'NONE'),
+    ('SIM-05-11-AGG',    188.0, 65.0,  7.90, 26.0, 'NONE'),
+    ('SIM-05-12-AGG',    308.0, 65.0, 12.58,  0.0, 'NONE'),
+    ('SIM-05-13-AGG',     68.0, 65.0, 12.64,  0.0, 'NONE'),
+    ('SIM-06-11-AGG',    235.0, 65.0, 12.53,  0.0, 'NONE'),
+    ('SIM-06-12-AGG',    355.0, 65.0, 11.10, 13.5, 'CONGESTION'),
+    ('SIM-06-13-AGG',    115.0, 65.0, 12.80,  0.0, 'NONE'),
+    ('SIM-07-11-HCM',    282.0, 65.0,  8.05, 25.0, 'NONE'),
+    ('SIM-07-12-HCM',     42.0, 65.0, 10.90, 14.0, 'CONGESTION'),
+    ('SIM-07-13-HCM',    162.0, 65.0, 12.76,  0.0, 'NONE'),
+    ('SIM-08-11-HCM',    329.0, 65.0, 12.55,  0.0, 'NONE'),
+    ('SIM-08-12-HCM',     89.0, 65.0, 12.39,  0.0, 'NONE'),
+    ('SIM-08-13-HCM',    209.0, 65.0, 12.49,  0.0, 'NONE')
+) AS v(cell_name, azimuth_deg, beamwidth_deg, cqi_avg, cqi_bad_ratio, coverage_issue)
+WHERE nc.cell_name = v.cell_name;
+
+-- 8.4. Đồng bộ CQI & coverage_issue cho lịch sử 12 giờ của SIM-01-11-SMA, SIM-07-11-HCM và bổ sung SIM-02-12-CTO
+UPDATE cell_kpi_history
+SET
+    cqi_avg = CASE WHEN is_anomaly THEN 3.53 ELSE 12.45 END,
+    cqi_bad_ratio = CASE WHEN is_anomaly THEN 88.0 ELSE 1.2 END,
+    coverage_issue = CASE WHEN is_anomaly THEN 'COVERAGE_HOLE' ELSE 'NONE' END
+WHERE cell_name = 'SIM-01-11-SMA';
+
+UPDATE cell_kpi_history
+SET
+    cqi_avg = CASE WHEN is_anomaly THEN 8.05 ELSE 12.60 END,
+    cqi_bad_ratio = CASE WHEN is_anomaly THEN 25.0 ELSE 0.5 END,
+    coverage_issue = 'NONE'
+WHERE cell_name = 'SIM-07-11-HCM';
+
+INSERT INTO cell_kpi_history (
+    cell_name, sta_datetime, cssr, service_drop_all, traffic_gb,
+    traffic_percent_hour, user_dl_avg_thput, user_dl_avg_thput_percent_hour,
+    a1_rule_group, a4_flags, is_anomaly, cqi_avg, cqi_bad_ratio, coverage_issue
+)
+SELECT
+    'SIM-02-12-CTO',
+    NOW() - (g.h || ' hours')::INTERVAL,
+    CASE WHEN g.h <= 4 THEN 98.0 ELSE 99.5 END,
+    CASE WHEN g.h <= 4 THEN 1.3 ELSE 0.3 END,
+    CASE WHEN g.h <= 4 THEN 9.8 + (4 - g.h) * 0.6 ELSE 4.2 END,
+    CASE WHEN g.h <= 4 THEN 480.0 ELSE 102.0 END,
+    CASE WHEN g.h <= 4 THEN 16.5 ELSE 44.0 END,
+    CASE WHEN g.h <= 4 THEN 38.0 ELSE 101.0 END,
+    CASE WHEN g.h <= 4 THEN 'A1_rule_kt' ELSE 'NORMAL' END,
+    CASE WHEN g.h <= 4 THEN ARRAY['A4_rrcincrease'] ELSE ARRAY[]::TEXT[] END,
+    (g.h <= 4),
+    CASE WHEN g.h <= 4 THEN 12.36 ELSE 12.55 END,
+    CASE WHEN g.h <= 4 THEN 8.0 ELSE 0.0 END,
+    CASE WHEN g.h <= 4 THEN 'CONGESTION' ELSE 'NONE' END
+FROM generate_series(1, 12) AS g(h)
+ON CONFLICT (cell_name, sta_datetime) DO NOTHING;

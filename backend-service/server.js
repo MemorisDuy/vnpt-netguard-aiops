@@ -64,10 +64,6 @@ app.use('/api/analytics', analyticsRoutes);
 const statsRoutes = require('./routes/statsRoutes');
 app.use('/api/stats', statsRoutes);
 
-// Đăng ký route cây chẩn đoán nguyên nhân lỗi Cell (Phụ trách: Võ Anh Thao)
-const diagnosisRoutes = require('./routes/diagnosisRoutes');
-app.use('/api/diagnosis', diagnosisRoutes);
-
 // Đăng ký route lấy toàn bộ danh sách trạm phát sóng (Phụ trách: Minh Trường)
 const stationRoutes = require('./routes/stationRoutes');
 app.use('/api/stations', stationRoutes);
@@ -79,6 +75,14 @@ app.use('/api/stations', stationRoutes);
  */
 const spatialRoutes = require('./routes/spatialRoutes');
 app.use('/api/spatial', spatialRoutes);
+
+// Đăng ký route xếp hạng ưu tiên cứu hỏa P1/P2/P3 (Phụ trách: Nguyễn Ngọc Duy - Tuần 6)
+const priorityRoutes = require('./routes/priorityRoutes');
+app.use('/api/priority', priorityRoutes);
+
+// Đăng ký khung route Cây chẩn đoán lỗi RRC/S1/E-RAB (Bàn giao: Võ Anh Thao - Tuần 6)
+const diagnosisRoutes = require('./routes/diagnosisRoutes');
+app.use('/api/diagnosis', diagnosisRoutes);
 
 // ============================================================
 // 5. XỬ LÝ LỖI TOÀN CỤC (GLOBAL ERROR HANDLING)
@@ -122,7 +126,8 @@ if (require.main === module) {
         console.log(`[ROUTE] Network Summary API: http://localhost:${PORT}/api/stats/summary`);
         console.log(`[ROUTE] Cell Error Stats API: http://localhost:${PORT}/api/stats/cell-errors`);
         console.log(`[ROUTE] A4 Root Cause Stats API: http://localhost:${PORT}/api/stats/a4-breakdown`);
-        console.log(`[ROUTE] Cell Diagnosis API: http://localhost:${PORT}/api/diagnosis/4G-CPH070M11-AGG`);
+        console.log(`[ROUTE] Priority Ranking API:    http://localhost:${PORT}/api/priority/ranking`);
+        console.log(`[ROUTE] Fault Diagnosis API:     http://localhost:${PORT}/api/diagnosis/SIM-01-11-SMA`);
         console.log('====================================================');
     });
 }

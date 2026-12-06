@@ -61,9 +61,42 @@ giá lại mô hình. Tọa độ và mã cell trong đầu ra có thể bàn gi
 
 ## Bàn giao sau ETL
 
-1. Bàn giao chuỗi KPI theo giờ bốn tỉnh cho Lương Tâm Như để huấn luyện lại và
-   đóng gói XGBoost A1 cùng LSTM A4.
-2. Bàn giao danh sách mã trạm/cell và tọa độ cho Nguyễn Ngọc Duy để chuẩn bị
-   đồng bộ vào `database/init.sql`.
+1. Đợt 2: bàn giao `ai-service/data/vnpt_cell_history_cqi_v2.csv` cho Lương
+   Tâm Như để thử bổ sung `cqi_avg` và `cqi_bad_ratio` vào đặc trưng mô hình AI.
+2. Đợt 1: tạo snapshot 33 cell cho Nguyễn Ngọc Duy bằng cách truyền thêm
+   `--init-sql database/init.sql` cùng tùy chọn `--coordinates` và `--snapshot`,
+   rồi bàn giao `ai-service/data/vnpt_cell_snapshot_cqi_v2.csv` để cập nhật
+   `database/init.sql`. Snapshot ghép 24 cell mô phỏng với 9 cell mẫu đã có
+   trong init.sql. 9 cell mẫu không có CQI hoặc azimuth trong nguồn Git nên các
+   trường này để trống; cần bổ sung từ nguồn vô tuyến trước khi nạp các giá trị
+   đó vào database. `coverage_issue` cho các cell mẫu chỉ đánh dấu nghẽn khi
+   KPI traffic và thông lượng hiện có thỏa ngưỡng.
 3. Chuyển kèm phiên bản generator, seed, khoảng thời gian, schema đầu vào và
    kết quả kiểm thử để người nhận có thể tái tạo và đối chiếu dữ liệu.
+
+## Từ điển dữ liệu v2
+
+Các cột mới dưới đây được tính trên từng cell-hour. `cqi_avg` và
+`cqi_bad_ratio` dùng 16 bộ đếm `pmRadioUeRepCqiDistr_0..15`; nếu tổng mẫu bằng
+0, cả hai giá trị trả về 0. Dữ liệu mô phỏng và kết quả ETL không chứa workbook
+Excel gốc của VNPT.
+
+| Tên cột | Công thức / ngưỡng | Ý nghĩa |
+| --- | --- | --- |
+| `cqi_avg` | `sum(i * pmRadioUeRepCqiDistr_i) / sum(pmRadioUeRepCqiDistr_i)`, i từ 0 đến 15 | CQI trung bình có trọng số; giá trị thấp thể hiện chất lượng kênh vô tuyến thấp. |
+| `cqi_bad_ratio` | `100 * sum(pmRadioUeRepCqiDistr_0..6) / sum(pmRadioUeRepCqiDistr_0..15)`; tổng bằng 0 thì 0 | Tỷ lệ phần trăm mẫu thuộc nhóm CQI thấp (0–6). |
+| `coverage_issue` | `COVERAGE_HOLE` khi `cqi_bad_ratio >= 30` và `traffic_percent_hour < 80`; `CONGESTION` khi `traffic_percent_hour >= 120` và `user_dl_avg_thput_percent_hour < 100`; còn lại `NONE` | Phân biệt cell có tín hiệu yếu, ít tải với cell đông tải nhưng thông lượng giảm. Các ngưỡng được đặt thành hằng số đầu `vnpt_kpi_etl.py`. |
+| `azimuth_deg` | Góc phương vị theo độ, trong khoảng 0–359; do generator cung cấp theo sector | Hướng phát của sector để phục vụ phân tích không gian. |
+| `beamwidth_deg` | 65 độ trong dữ liệu mô phỏng | Độ rộng búp sóng ngang của sector mô phỏng. |
+
+Generator tạo các tình huống minh họa ở ít nhất hai cell lõm sóng và hai cell
+nghẽn tải trong giai đoạn chấm điểm. Tệp tọa độ mở rộng chứa `cell_name`,
+`latitude`, `longitude`, `azimuth_deg` và `beamwidth_deg`; snapshot ETL bổ sung
+các trường này cùng chỉ số CQI và nhãn `coverage_issue`.
+
+Lệnh tái tạo các tệp demo và snapshot 33 cell:
+
+```bash
+python ai-service/generate_vnpt_simulated.py ai-service/data/vnpt_cell_simulated_cqi_v2.csv --coordinates ai-service/data/vnpt_cell_azimuth_v2.csv
+python ai-service/vnpt_kpi_etl.py ai-service/data/vnpt_cell_simulated_cqi_v2.csv --history ai-service/data/vnpt_cell_history_cqi_v2.csv --coordinates ai-service/data/vnpt_cell_azimuth_v2.csv --snapshot ai-service/data/vnpt_cell_snapshot_cqi_v2.csv --init-sql database/init.sql
+```
