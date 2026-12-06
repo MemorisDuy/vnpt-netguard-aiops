@@ -64,6 +64,10 @@ app.use('/api/analytics', analyticsRoutes);
 const statsRoutes = require('./routes/statsRoutes');
 app.use('/api/stats', statsRoutes);
 
+// Đăng ký route cây chẩn đoán nguyên nhân lỗi Cell (Phụ trách: Võ Anh Thao)
+const diagnosisRoutes = require('./routes/diagnosisRoutes');
+app.use('/api/diagnosis', diagnosisRoutes);
+
 // Đăng ký route lấy toàn bộ danh sách trạm phát sóng (Phụ trách: Minh Trường)
 const stationRoutes = require('./routes/stationRoutes');
 app.use('/api/stations', stationRoutes);
@@ -118,6 +122,7 @@ if (require.main === module) {
         console.log(`[ROUTE] Network Summary API: http://localhost:${PORT}/api/stats/summary`);
         console.log(`[ROUTE] Cell Error Stats API: http://localhost:${PORT}/api/stats/cell-errors`);
         console.log(`[ROUTE] A4 Root Cause Stats API: http://localhost:${PORT}/api/stats/a4-breakdown`);
+        console.log(`[ROUTE] Cell Diagnosis API: http://localhost:${PORT}/api/diagnosis/4G-CPH070M11-AGG`);
         console.log('====================================================');
     });
 }

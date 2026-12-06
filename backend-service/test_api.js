@@ -294,6 +294,147 @@ async function runTests() {
             'POST /api/analytics/predict-cell bat loi 400 khi thieu chi so KPI bat buoc'
         );
 
+        // ======================================================================
+        // KIỂM THỬ MODULE CÂY CHẨN ĐOÁN NGUYÊN NHÂN LỖI CELL
+        // Phụ trách: Võ Anh Thao - Backend Developer
+        // ======================================================================
+
+        // Sử dụng dữ liệu giả lập để kiểm thử độc lập 3 nhánh chẩn đoán.
+        // Không INSERT, UPDATE hoặc DELETE dữ liệu trong PostgreSQL.
+        const diagnosisDb = require('./config/dbConfig');
+        const originalQuery = diagnosisDb.query;
+
+        // Hàm tạo dữ liệu KPI giả lập của một Cell thuộc cùng trạm
+        const createDiagnosisCell = (
+            cellId,
+            isAnomaly,
+            flags = [],
+            dropRate = 0.5
+        ) => ({
+            cell_name: `TEST-DIAG-${cellId}`,
+            node_name: 'TEST-DIAG',
+            enodeb_id: 999001,
+            cell_id: cellId,
+            province_code: 'CTO',
+            cssr: isAnomaly ? 91.2 : 99.5,
+            service_drop_all: dropRate,
+            traffic_gb: 6.2,
+            a1_rule_group: isAnomaly ? 'A1_rule_vh' : 'NORMAL',
+            a4_flags: flags,
+            is_anomaly: isAnomaly,
+            sta_datetime: '2026-12-06T08:00:00.000Z',
+            kpi_hour: '2026-12-06 08:00:00'
+        });
+
+        // Hàm gửi yêu cầu kiểm thử API Diagnosis với dữ liệu giả lập
+        const requestDiagnosis = async (cells) => {
+            diagnosisDb.query = async (sql, params) => {
+                // Chỉ thay thế truy vấn dữ liệu của API chẩn đoán
+                if (
+                    sql.includes('WITH target_cell AS') &&
+                    params &&
+                    params[0] === 'TEST-DIAG-11'
+                ) {
+                    return {
+                        rowCount: cells.length,
+                        rows: cells
+                    };
+                }
+
+                // Các truy vấn khác vẫn sử dụng kết nối database ban đầu
+                return originalQuery(sql, params);
+            };
+
+            try {
+                return await sendRequest({
+                    hostname: 'localhost',
+                    port: TEST_PORT,
+                    path: '/api/diagnosis/TEST-DIAG-11',
+                    method: 'GET'
+                });
+            } finally {
+                // Khôi phục kết nối database sau mỗi lần kiểm thử
+                diagnosisDb.query = originalQuery;
+            }
+        };
+
+        // Test 16: Chỉ một Cell cùng trạm lỗi RRC
+        // Kỳ vọng: Nghi lỗi hướng ăng-ten, đề xuất đi hiện trường
+        const res16 = await requestDiagnosis([
+            createDiagnosisCell(
+                11,
+                true,
+                ['A4_rrcfailure']
+            ),
+            createDiagnosisCell(12, false),
+            createDiagnosisCell(13, false)
+        ]);
+
+        assert(
+            res16.statusCode === 200 &&
+            res16.body.status === 'success' &&
+            res16.body.data.diagnosis === 'RRC' &&
+            res16.body.data.total_cells === 3 &&
+            res16.body.data.affected_cells === 1 &&
+            res16.body.data.department === 'Phòng Vận hành' &&
+            res16.body.data.recommendation === 'Đi hiện trường',
+            'GET /api/diagnosis/:cellName chan doan dung loi RRC khi chi mot Cell bi loi'
+        );
+
+        // Test 17: Cả 3 Cell cùng trạm bị lỗi báo hiệu S1
+        // Kỳ vọng: Nghi lỗi truyền dẫn chung của trạm
+        const res17 = await requestDiagnosis([
+            createDiagnosisCell(
+                11,
+                true,
+                ['A4_s1signallingfailure']
+            ),
+            createDiagnosisCell(
+                12,
+                true,
+                ['A4_s1signallingfailure']
+            ),
+            createDiagnosisCell(
+                13,
+                true,
+                ['A4_s1signallingfailure']
+            )
+        ]);
+
+        assert(
+            res17.statusCode === 200 &&
+            res17.body.status === 'success' &&
+            res17.body.data.diagnosis === 'S1' &&
+            res17.body.data.total_cells === 3 &&
+            res17.body.data.affected_cells === 3 &&
+            res17.body.data.department === 'Phòng Vận hành' &&
+            res17.body.data.recommendation === 'Đi hiện trường',
+            'GET /api/diagnosis/:cellName chan doan dung loi S1 khi ca 3 Cell cung tram bi loi'
+        );
+
+        // Test 18: Cell có tỷ lệ rớt kết nối cao và cờ E-RAB bất thường
+        // Kỳ vọng: Chẩn đoán E-RAB và đề xuất kiểm tra từ xa trước
+        const res18 = await requestDiagnosis([
+            createDiagnosisCell(
+                11,
+                true,
+                ['A4_erabrelabnormal'],
+                8.2
+            ),
+            createDiagnosisCell(12, false),
+            createDiagnosisCell(13, false)
+        ]);
+
+        assert(
+            res18.statusCode === 200 &&
+            res18.body.status === 'success' &&
+            res18.body.data.diagnosis === 'E-RAB' &&
+            res18.body.data.kpi.service_drop_all === 8.2 &&
+            res18.body.data.department === 'Phòng Vận hành' &&
+            res18.body.data.recommendation === 'Fix từ xa',
+            'GET /api/diagnosis/:cellName chan doan dung loi E-RAB khi ty le rot ket noi cao'
+        );
+
     } catch (err) {
         console.error('[LOI TRONG QUA TRINH TEST]:', err.message);
     } finally {

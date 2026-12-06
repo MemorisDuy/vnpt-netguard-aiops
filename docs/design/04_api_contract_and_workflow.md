@@ -4,7 +4,7 @@
 
 Tài liệu này mô tả thiết kế hợp đồng RESTful API của tầng **Backend & AI Gateway (`backend-service` - Node.js / Express)** trong hệ thống **VNPT NetGuard AIOps**, phục vụ tích hợp Web GIS và điều phối cảnh báo NOC.
 
-Phạm vi gồm 4 module Station, Spatial, Analytics và Stats, sử dụng dữ liệu `stations`, `network_cells` và `cell_kpi_history` theo thiết kế tại `01_architecture_and_db.md`. Dữ liệu Cell được đồng bộ từ luồng ETL mô tả tại `02_data_etl_design.md`, bao gồm 4 mã tỉnh `CTO`, `BTE`, `AGG`, `HCM`.
+Phạm vi gồm các module Station, Spatial, Analytics, Stats và Diagnosis, cùng hợp đồng Priority đề xuất cho Prototype v2, sử dụng dữ liệu `stations`, `network_cells` và `cell_kpi_history` theo thiết kế tại `01_architecture_and_db.md`. Dữ liệu Cell được đồng bộ từ luồng ETL mô tả tại `02_data_etl_design.md`, bao gồm 4 mã tỉnh `CTO`, `BTE`, `AGG`, `HCM`.
 
 ### 1.1. Quy ước giao tiếp RESTful
  Base URL mặc định: `http://localhost:5000/api` (cổng có thể thay đổi bằng biến PORT). POST sử dụng `Content-Type: application/json`. Các endpoint dưới đây được đối chiếu với server.js, routes và controllers của phiên bản mã nguồn bàn giao; API A4 là phần bổ sung Tuần 5.
@@ -192,3 +192,465 @@ NOC dùng `/stats/cell-errors`, `/stats/a4-breakdown`, `/spatial/clusters-geojso
 - CácKPIcandanhgia.xlsx; Các counter tạo nên thành phần KPI.xlsx.
 - docs/requirements_analysis.md; database/init.sql.
 - backend-service/server.js, routes/stationRoutes.js, routes/spatialRoutes.js, routes/analyticsRoutes.js, routes/statsRoutes.js và các controller tương ứng.
+
+
+
+---
+
+## 7. Hợp đồng API v2 - Module Diagnosis
+
+### 7.1. Thông tin chung
+
+- Tên chức năng: Cây chẩn đoán nguyên nhân lỗi Cell.
+- Method: GET.
+- Endpoint: `/api/diagnosis/:cellName`.
+- Phụ trách: Võ Anh Thao.
+- Controller: `controllers/diagnosisController.js`.
+- Route: `routes/diagnosisRoutes.js`.
+- Nguồn dữ liệu: `network_cells`, `cell_kpi_history`.
+
+API chỉ đọc dữ liệu, không thay đổi trạng thái cảnh báo
+hoặc thực hiện điều khiển thiết bị.
+
+Ký hiệu v2 là phiên bản hợp đồng tài liệu, không thay đổi
+Base URL hiện tại thành `/api/v2`.
+
+### 7.2. Request
+
+| Tham số | Vị trí | Kiểu | Bắt buộc | Mô tả |
+|---|---|---|---|---|
+| cellName | Path | string | Có | Tên định danh Cell, từ 3 đến 60 ký tự |
+
+Tên Cell chấp nhận chữ cái, chữ số, dấu gạch ngang và gạch dưới.
+
+Không yêu cầu query parameter hoặc request body.
+
+Ví dụ:
+
+```http
+GET /api/diagnosis/4G-CRA032M11-CTO
+```
+
+### 7.3. Quy trình xử lý
+
+1. Kiểm tra tính hợp lệ của cellName.
+2. Xác định trạm eNodeB chứa Cell.
+3. Truy vấn toàn bộ Cell cùng trạm.
+4. Chọn bản ghi KPI mới nhất giữa snapshot và lịch sử.
+5. Xác định các Cell có dữ liệu trong cùng khung giờ.
+6. Phân loại nguyên nhân theo thứ tự S1, RRC, E-RAB, NONE.
+7. Ánh xạ nhóm A1 sang phòng phụ trách.
+8. Trả về kết quả chẩn đoán và khuyến nghị bằng tiếng Việt.
+
+### 7.4. Response HTTP 200
+
+Ví dụ dữ liệu giả lập cho trường hợp RRC:
+
+```json
+{
+  "status": "success",
+  "message": "Chẩn đoán nguyên nhân lỗi Cell thành công",
+  "data": {
+    "cell_name": "TEST-DIAG-11",
+    "node_name": "TEST-DIAG",
+    "enodeb_id": 999001,
+    "province_code": "CTO",
+    "sta_datetime": "2026-12-06T08:00:00.000Z",
+    "diagnosis": "RRC",
+    "is_anomaly": true,
+    "a1_rule_group": "A1_rule_vh",
+    "department": "Phòng Vận hành",
+    "recommendation": "Đi hiện trường",
+    "reason": "Chỉ một Cell cùng trạm bị suy giảm và có cờ A4_rrcfailure. Nghi ngờ lỗi cục bộ tại hướng phát sóng của ăng-ten. Cần xác minh thiết bị và vùng phủ.",
+    "total_cells": 3,
+    "comparable_cells": 3,
+    "affected_cells": 1,
+    "complete_station_data": true,
+    "kpi": {
+      "cssr": 91.2,
+      "service_drop_all": 0.5,
+      "traffic_gb": 6.2
+    },
+    "a4_flags": [
+      "A4_rrcfailure"
+    ],
+    "station_cells": [
+      {
+        "cell_name": "TEST-DIAG-11",
+        "sta_datetime": "2026-12-06T08:00:00.000Z",
+        "is_anomaly": true,
+        "a1_rule_group": "A1_rule_vh",
+        "a4_flags": [
+          "A4_rrcfailure"
+        ]
+      },
+      {
+        "cell_name": "TEST-DIAG-12",
+        "sta_datetime": "2026-12-06T08:00:00.000Z",
+        "is_anomaly": false,
+        "a1_rule_group": "NORMAL",
+        "a4_flags": []
+      },
+      {
+        "cell_name": "TEST-DIAG-13",
+        "sta_datetime": "2026-12-06T08:00:00.000Z",
+        "is_anomaly": false,
+        "a1_rule_group": "NORMAL",
+        "a4_flags": []
+      }
+    ]
+  }
+}
+```
+
+### 7.5. Đặc tả các trường phản hồi
+
+| Trường | Kiểu | Ý nghĩa |
+|---|---|---|
+| status | string | success hoặc error |
+| message | string | Thông báo kết quả |
+| data.cell_name | string | Tên Cell được chẩn đoán |
+| data.node_name | string | Tên trạm eNodeB |
+| data.enodeb_id | integer | Mã định danh trạm |
+| data.province_code | string | Mã tỉnh |
+| data.sta_datetime | string | Thời điểm KPI mới nhất |
+| data.diagnosis | string | RRC, S1, E-RAB hoặc NONE |
+| data.is_anomaly | boolean | Trạng thái suy giảm của Cell |
+| data.a1_rule_group | string | Nhóm lỗi A1 |
+| data.department | string hoặc null | Phòng phụ trách |
+| data.recommendation | string hoặc null | Phương án xử lý |
+| data.reason | string | Lý do chẩn đoán bằng tiếng Việt |
+| data.total_cells | integer | Tổng số Cell cùng trạm |
+| data.comparable_cells | integer | Số Cell có dữ liệu hợp lệ cùng khung giờ |
+| data.affected_cells | integer | Số Cell suy giảm trong tập so sánh |
+| data.complete_station_data | boolean | Có đủ 3 Cell cùng khung giờ hay không |
+| data.kpi | object | Các KPI của Cell đang xét |
+| data.a4_flags | array | Danh sách cờ nguyên nhân A4 |
+| data.station_cells | array | Thông tin các Cell cùng trạm |
+
+### 7.6. Danh mục kết quả chẩn đoán
+
+| diagnosis | recommendation | Ý nghĩa |
+|---|---|---|
+| RRC | Đi hiện trường | Nghi sự cố cục bộ tại hướng phát sóng |
+| S1 | Đi hiện trường | Nghi sự cố truyền dẫn chung |
+| E-RAB | Fix từ xa | Kiểm tra nguyên nhân rớt kết nối |
+| NONE | null | Bình thường hoặc chưa đủ bằng chứng |
+
+Khi diagnosis là NONE, Frontend cần kiểm tra thêm is_anomaly
+và reason để phân biệt Cell bình thường với Cell suy giảm
+nhưng chưa xác định được nguyên nhân.
+
+department có thể là Phòng Vận hành, Phòng Kỹ thuật hoặc null.
+
+### 7.7. Mã lỗi HTTP
+
+| HTTP Status | Ý nghĩa |
+|---|---|
+| 200 | Chẩn đoán thành công, bao gồm kết quả NONE |
+| 400 | cellName không hợp lệ |
+| 404 | Không tìm thấy Cell |
+| 422 | Chưa đủ dữ liệu KPI của Cell để chẩn đoán |
+| 500 | Lỗi truy vấn hoặc lỗi xử lý Backend |
+
+Ví dụ HTTP 400:
+
+```json
+{
+  "status": "error",
+  "message": "Tên Cell không hợp lệ"
+}
+```
+
+Ví dụ HTTP 404:
+
+```json
+{
+  "status": "error",
+  "message": "Không tìm thấy Cell trong hệ thống"
+}
+```
+
+Ví dụ HTTP 422:
+
+```json
+{
+  "status": "error",
+  "message": "Cell chưa có đủ dữ liệu KPI để chẩn đoán"
+}
+```
+
+Ví dụ HTTP 500:
+
+```json
+{
+  "status": "error",
+  "message": "Lỗi truy vấn cơ sở dữ liệu khi chẩn đoán Cell"
+}
+```
+
+---
+
+## 8. Hợp đồng API v2 - Module Priority
+
+### 8.1. Thông tin chung
+
+- Tên chức năng: Tính điểm ưu tiên thuê bao P1/P2/P3.
+- Method đề xuất: POST.
+- Endpoint đề xuất: `/api/priority`.
+- Phụ trách triển khai: Nguyễn Ngọc Duy.
+- Phụ trách đặc tả: Võ Anh Thao.
+- Content-Type: application/json.
+
+Hợp đồng này là đề xuất để nhóm thống nhất trước khi triển khai.
+API Priority chưa được triển khai trong phạm vi công việc
+Diagnosis của Võ Anh Thao.
+
+### 8.2. Request JSON
+
+```json
+{
+  "cell_name": "4G-CRA032M11-CTO",
+  "affected_subscribers": 300,
+  "vip_subscribers": 4,
+  "risk_percent": 75,
+  "affected_cells": 2,
+  "data_source": "SIMULATED"
+}
+```
+
+### 8.3. Đặc tả đầu vào
+
+| Trường | Kiểu | Bắt buộc | Điều kiện |
+|---|---|---|---|
+| cell_name | string | Có | Tên Cell hợp lệ |
+| affected_subscribers | integer | Có | Không âm |
+| vip_subscribers | integer | Có | Không âm và không lớn hơn affected_subscribers |
+| risk_percent | number | Có | Từ 0 đến 100 |
+| affected_cells | integer | Có | Từ 1 đến 3 trong Prototype |
+| data_source | string | Có | SIMULATED hoặc REAL |
+
+Không chấp nhận giá trị null hoặc dữ liệu thiếu đối với các
+trường tham gia công thức tính điểm.
+
+Cell phải tồn tại và đang có cảnh báo suy giảm.
+Backend cần xác minh dữ liệu phạm vi ảnh hưởng trước khi sử dụng
+kết quả cho nghiệp vụ thực tế.
+
+### 8.4. Công thức tính điểm
+
+S_subscriber = min(affected_subscribers / 500, 1) * 100
+
+S_vip = min(vip_subscribers / 10, 1) * 100
+
+S_risk = risk_percent
+
+S_scope = affected_cells / 3 * 100
+
+Priority Score =
+    0.40 * S_subscriber
+  + 0.30 * S_vip
+  + 0.20 * S_risk
+  + 0.10 * S_scope
+
+Phân loại:
+
+- P1: Score >= 75.
+- P2: 45 <= Score < 75.
+- P3: Score < 45.
+
+Phân loại theo điểm chưa làm tròn.
+
+Chi tiết công thức và ba ví dụ tính tay được mô tả tại Mục 10
+của `docs/requirements_analysis.md`.
+
+### 8.5. Response JSON HTTP 200 đề xuất
+
+```json
+{
+  "status": "success",
+  "message": "Tính điểm ưu tiên thuê bao thành công",
+  "data": {
+    "cell_name": "4G-CRA032M11-CTO",
+    "priority": "P2",
+    "priority_score": 57.67,
+    "data_source": "SIMULATED",
+    "formula_version": "prototype-v1",
+    "inputs": {
+      "affected_subscribers": 300,
+      "vip_subscribers": 4,
+      "risk_percent": 75,
+      "affected_cells": 2
+    },
+    "score_components": {
+      "subscriber_score": 60,
+      "vip_score": 40,
+      "risk_score": 75,
+      "scope_score": 66.67
+    },
+    "weights": {
+      "subscriber": 0.4,
+      "vip": 0.3,
+      "risk": 0.2,
+      "scope": 0.1
+    },
+    "sla": {
+      "response_minutes": 30,
+      "resolution_minutes": 240,
+      "verification_minutes": 120
+    }
+  }
+}
+```
+
+### 8.6. Mã lỗi HTTP đề xuất
+
+| HTTP Status | Ý nghĩa |
+|---|---|
+| 200 | Tính điểm thành công |
+| 400 | Thiếu tham số hoặc tham số không hợp lệ |
+| 404 | Không tìm thấy Cell |
+| 422 | Cell không có cảnh báo hoặc dữ liệu không đủ điều kiện tính điểm |
+| 500 | Lỗi xử lý Backend |
+
+Ví dụ HTTP 400:
+
+```json
+{
+  "status": "error",
+  "message": "Số thuê bao quan trọng không được lớn hơn số thuê bao bị ảnh hưởng"
+}
+```
+
+Ví dụ HTTP 404:
+
+```json
+{
+  "status": "error",
+  "message": "Không tìm thấy Cell trong hệ thống"
+}
+```
+
+Ví dụ HTTP 422:
+
+```json
+{
+  "status": "error",
+  "message": "Cell không đủ điều kiện tính điểm ưu tiên"
+}
+```
+
+Ví dụ HTTP 500:
+
+```json
+{
+  "status": "error",
+  "message": "Lỗi xử lý khi tính điểm ưu tiên thuê bao"
+}
+```
+
+### 8.7. Giới hạn dữ liệu Prototype
+
+Các trường affected_subscribers và vip_subscribers chưa được
+lưu trong schema network_cells hiện tại.
+
+Dữ liệu thuê bao giả lập phải được phân biệt với dữ liệu thực tế
+thông qua trường data_source.
+
+Trọng số, mốc chuẩn hóa và thời hạn SLA trong hợp đồng này
+là đề xuất của nhóm, cần được xác nhận trước khi sử dụng
+cho nghiệp vụ chính thức.
+
+---
+
+## 9. Quy trình xử lý cảnh báo v2 và hậu kiểm
+
+```mermaid
+flowchart TD
+    A[Phát hiện Cell suy giảm] --> B[Chẩn đoán nguyên nhân]
+    B --> C[Tính điểm ưu tiên P1 P2 P3]
+    C --> D[Phân công phòng phụ trách]
+    D --> E[Tiếp nhận cảnh báo theo SLA]
+    E --> F{Phương án xử lý}
+    F -->|Fix từ xa| G[Kiểm tra và can thiệp theo phê duyệt]
+    F -->|Đi hiện trường| H[Điều phối nhân sự kiểm tra]
+    F -->|Chưa xác định| I[Bổ sung dữ liệu]
+    I --> B
+    G --> J{Khắc phục thành công?}
+    H --> J
+    J -->|Không| B
+    J -->|Có| K[Hậu kiểm KPI trong 2 giờ]
+    K --> L{Đủ dữ liệu hậu kiểm?}
+    L -->|Không| K
+    L -->|Có| M{KPI phục hồi?}
+    M -->|Có| N[Xác nhận RESOLVED]
+    M -->|Không| O[REOPENED]
+    O --> B
+```
+
+API Diagnosis và Priority chỉ hỗ trợ phân tích, chẩn đoán,
+xếp hạng cảnh báo và đề xuất phương án.
+
+Việc quản lý ticket, ghi nhận SLA, cập nhật trạng thái và
+hậu kiểm tự động là phạm vi phát triển tiếp theo.
+
+---
+
+## 10. Kế hoạch kiểm thử và bàn giao v2
+
+### 10.1. Kiểm thử Backend
+
+| Test | Tình huống | Kết quả kỳ vọng |
+|---|---|---|
+| Test 16 | Một Cell lỗi RRC | RRC, Đi hiện trường |
+| Test 17 | Ba Cell cùng trạm lỗi S1 | S1, Đi hiện trường |
+| Test 18 | Cell rớt kết nối cao và có cờ E-RAB | E-RAB, Fix từ xa |
+
+Ba test sử dụng dữ liệu giả lập có kiểm soát và kiểm tra
+API qua HTTP, không sửa dữ liệu PostgreSQL.
+
+Kiểm thử tích hợp truy vấn PostgreSQL thực tế cần được thực hiện
+riêng sau khi khởi động cơ sở dữ liệu của nhóm.
+
+Các trường hợp kiểm thử bổ sung khi tích hợp:
+
+- Cell bình thường trả NONE.
+- Cell suy giảm nhưng không khớp ba nhánh trả NONE.
+- Cell không tồn tại trả 404.
+- Tên Cell không hợp lệ trả 400.
+- Cell thiếu dữ liệu KPI trả 422.
+- Các Cell không cùng khung giờ không được kết luận S1 hoặc RRC.
+
+### 10.2. Bàn giao cho Nguyễn Ngọc Duy
+
+- Thống nhất công thức điểm ưu tiên.
+- Điều chỉnh trọng số và các mốc chuẩn hóa theo nghiệp vụ.
+- Triển khai Priority API theo hợp đồng đã thống nhất.
+- Kiểm thử các mức điểm và các giá trị tại ranh giới P1/P2/P3.
+
+### 10.3. Bàn giao cho Đỗ Ngọc Lân
+
+- Tích hợp GET /api/diagnosis/:cellName vào
+  `frontend-webgis/src/services/api.js`.
+- Sử dụng encodeURIComponent khi truyền cellName.
+- Xử lý các mã lỗi 400, 404, 422 và 500.
+- Giữ nguyên tên các trường theo hợp đồng API.
+- Không tự suy diễn nguyên nhân lỗi ở phía Frontend.
+
+### 10.4. Bàn giao cho Minh Trường
+
+Xây dựng Panel chẩn đoán trong Đợt 3, hiển thị:
+
+- Tên Cell và tên trạm.
+- Mã chẩn đoán RRC, S1, E-RAB hoặc NONE.
+- Phòng phụ trách.
+- Phương án xử lý đề xuất.
+- Lý do chẩn đoán bằng tiếng Việt.
+- Số Cell bị ảnh hưởng trên tổng số Cell cùng trạm.
+- Thời điểm cập nhật KPI.
+
+Khi complete_station_data là false, hiển thị thông tin
+chưa đủ dữ liệu so sánh phạm vi ảnh hưởng.
+
+Khi diagnosis là NONE và is_anomaly là true, hiển thị
+chưa xác định nguyên nhân thay vì thông báo mạng bình thường.
