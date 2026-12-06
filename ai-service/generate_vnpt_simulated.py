@@ -15,6 +15,7 @@ TRAIN_START = START + 12 * WEEK
 VALIDATION_START = START + 13 * WEEK
 TEST_START = START + 14 * WEEK
 HOURS = 15 * 7 * 24 - 1
+BEAMWIDTH_DEG = 65
 
 # Each province has two sites and three sectors per site. The first and second
 # Can Tho sites are deliberately close so their joint incidents form a cluster.
@@ -67,6 +68,13 @@ def generate(raw_path, coordinates_path=None):
                 speed = 40
                 failures = 0
                 drop = 0
+                coverage_hole = week >= 12 and (site, sector) in {(0, 11), (2, 11)}
+                congestion = week >= 12 and (site, sector) in {(1, 12), (3, 12)}
+                if coverage_hole:
+                    volume = 4_000_000 + rng.randrange(100_000)
+                if congestion:
+                    volume = 500_000_000 + rng.randrange(100_000)
+                    speed = 12
                 incident = _incident(week, hour_of_week, site, sector)
                 if incident:
                     attempts = 30_000
@@ -105,6 +113,11 @@ def generate(raw_path, coordinates_path=None):
                     "pmPdcpVolDlDrbLastTTI": last_tti,
                     "pmUeThpTimeDl": (dl - last_tti) // speed,
                 }
+                cqi_counts = [0] * 16
+                cqi_profile = (0, 1, 2, 3, 4, 5, 6, 7) if coverage_hole else (10, 11, 12, 13, 14, 15)
+                for _ in range(100):
+                    cqi_counts[rng.choice(cqi_profile)] += 1
+                counters.update({f"pmRadioUeRepCqiDistr_{cqi}": count for cqi, count in enumerate(cqi_counts)})
                 writer.writerow([
                     "ERICSSON", province, province_code, node, name, enodeb, sector,
                     hour.strftime("%d/%m/%Y %H:%M:%S"),
@@ -114,9 +127,9 @@ def generate(raw_path, coordinates_path=None):
     if coordinates_path:
         with coordinates_path.open("w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file, lineterminator="\n")
-            writer.writerow(["cell_name", "latitude", "longitude"])
-            for _, _, _, name, _, _, _, lat, lon in cells:
-                writer.writerow([name, f"{lat:.6f}", f"{lon:.6f}"])
+            writer.writerow(["cell_name", "latitude", "longitude", "azimuth_deg", "beamwidth_deg"])
+            for _, _, _, name, _, sector, site, lat, lon in cells:
+                writer.writerow([name, f"{lat:.6f}", f"{lon:.6f}", ((site * 47 + (sector - 11) * 120) % 360), BEAMWIDTH_DEG])
 
 
 if __name__ == "__main__":
