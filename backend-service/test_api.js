@@ -294,6 +294,65 @@ async function runTests() {
             'POST /api/analytics/predict-cell bat loi 400 khi thieu chi so KPI bat buoc'
         );
 
+        // Test 16: Xep hang uu tien thiet hai thue bao P1/P2/P3 (GET /api/priority/ranking)
+        const res16 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/priority/ranking',
+            method: 'GET'
+        });
+        assert(
+            res16.statusCode === 200 &&
+            res16.body.status === 'success' &&
+            Array.isArray(res16.body.data) &&
+            res16.body.data.length === 15 &&
+            res16.body.summary.p1_count >= 1 &&
+            res16.body.data[0].priority_score >= res16.body.data[res16.body.data.length - 1].priority_score &&
+            ['P1', 'P2', 'P3'].includes(res16.body.data[0].priority_tier),
+            'GET /api/priority/ranking xep hang dung 15 Cell suy giam theo diem uu tien P1/P2/P3 giam dan'
+        );
+
+        // Test 17: Loc bang xep hang uu tien theo tinh HCM va tier P1
+        const res17 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/priority/ranking?province=HCM&tier=P1',
+            method: 'GET'
+        });
+        assert(
+            res17.statusCode === 200 &&
+            res17.body.status === 'success' &&
+            res17.body.data.length >= 1 &&
+            res17.body.data.every((item) => item.province_code === 'HCM' && item.priority_tier === 'P1'),
+            'GET /api/priority/ranking?province=HCM&tier=P1 loc dung cac Cell khan cap tai TP.HCM'
+        );
+
+        // Test 18: Bat loi 400 khi tham so tier khong hop le
+        const res18 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/priority/ranking?tier=P9',
+            method: 'GET'
+        });
+        assert(
+            res18.statusCode === 400 &&
+            res18.body.status === 'error',
+            'GET /api/priority/ranking bat loi 400 khi tham so tier ngoai P1/P2/P3'
+        );
+
+        // Test 19: Bat loi 400 khi tham so limit vuot nguong cho phep
+        const res19 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/priority/ranking?limit=500',
+            method: 'GET'
+        });
+        assert(
+            res19.statusCode === 400 &&
+            res19.body.status === 'error',
+            'GET /api/priority/ranking bat loi 400 khi limit > 100'
+        );
+
     } catch (err) {
         console.error('[LOI TRONG QUA TRINH TEST]:', err.message);
     } finally {
