@@ -1,5 +1,5 @@
 // ==============================================================================
-// COMPONENT: APP - TRUNG TÂM ĐIỀU HÀNH WEB GIS VNPT NETGUARD AIOPS
+// COMPONENT: APP - TRUNG TÂM ĐIỀU HÀNH WEB GIS VNPT NETGUARD AIOPS (NOC V2)
 // Đề tài N3.2: Hệ thống dự báo khu vực có nguy cơ suy giảm chất lượng mạng
 // Phụ trách: Võ Ngọc Quý (Web GIS Engineer) & Minh Trường (UI Dashboard)
 // ==============================================================================
@@ -8,14 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import MapContainer from "./components/Map/MapContainer";
 import { mockDegradedClusters, mockStations } from "./data/mockStations";
-import {
-  extractClusterZonesForMap,
-  extractStationCoordinates,
-  getA4BreakdownStats,
-  getDegradedClustersGeoJSON,
-  getSpatialMapData,
-  getVnptCellsGeoJSON,
-} from "./services/api";
+import * as apiService from "./services/api";
 import "./App.css";
 
 // Danh sách tọa độ tâm của các tỉnh miền Nam để di chuyển nhanh bản đồ
@@ -44,8 +37,8 @@ function buildLocalA4Breakdown(stationList = [], provinceCode = "ALL") {
     provinceCode === "ALL"
       ? stationList
       : stationList.filter(
-        (item) => String(item.province_code || "").toUpperCase() === provinceCode
-      );
+          (item) => String(item.province_code || "").toUpperCase() === provinceCode
+        );
 
   const validFlagSet = new Set(A4_CATALOG.map((item) => item.flag));
   const flagCellSets = {};
@@ -82,11 +75,240 @@ function buildLocalA4Breakdown(stationList = [], provinceCode = "ALL") {
   };
 }
 
+// Bảng dữ liệu thuê bao giả lập chuẩn theo hợp đồng Mục 8 tài liệu 04 (trước khi Lân bàn giao getPriorityRanking)
+const MOCK_SUBSCRIBER_PROFILE = {
+  "4G-CRA032M11-CTO": { affected_subscribers: 460, vip_subscribers: 9 },
+  "4G-CPH070M11-AGG": { affected_subscribers: 430, vip_subscribers: 8 },
+  BTS_001: { affected_subscribers: 450, vip_subscribers: 8 },
+  "4G-CRA032M12-CTO": { affected_subscribers: 320, vip_subscribers: 5 },
+  "4G-CTH013M12-BTE": { affected_subscribers: 300, vip_subscribers: 4 },
+  "4G-CTH013M11-BTE": { affected_subscribers: 180, vip_subscribers: 2 },
+  BTS_002: { affected_subscribers: 190, vip_subscribers: 2 },
+};
+
+// Hàm tính bảng xếp hạng ưu tiên P1 / P2 / P3 theo đúng công thức Mục 8.4 tài liệu 04 của Võ Anh Thao
+function buildMockPriorityRanking(stationList = [], provinceCode = "ALL") {
+  const scoped =
+    provinceCode === "ALL"
+      ? stationList
+      : stationList.filter(
+          (item) => String(item.province_code || "").toUpperCase() === provinceCode
+        );
+
+  // Đếm số Cell đang suy giảm trong cùng một trạm eNodeB (1..3)
+  const affectedByNode = {};
+  scoped.forEach((cell) => {
+    const nodeKey = cell.node_name || cell.station_code;
+    const degraded =
+      Boolean(cell.is_anomaly) ||
+      cell.a1_rule_group === "A1_rule_vh" ||
+      cell.a1_rule_group === "A1_rule_kt" ||
+      String(cell.risk_level || "").toUpperCase() !== "LOW";
+    if (degraded) {
+      affectedByNode[nodeKey] = (affectedByNode[nodeKey] || 0) + 1;
+    }
+  });
+
+  const degradedCells = scoped.filter(
+    (cell) =>
+      Boolean(cell.is_anomaly) ||
+      cell.a1_rule_group === "A1_rule_vh" ||
+      cell.a1_rule_group === "A1_rule_kt" ||
+      String(cell.risk_level || "").toUpperCase() !== "LOW"
+  );
+
+  return degradedCells
+    .map((cell) => {
+      const cellCode = cell.cell_name || cell.station_code;
+      const nodeKey = cell.node_name || cell.station_code;
+      const affectedCells = Math.min(3, Math.max(1, affectedByNode[nodeKey] || 1));
+      const riskPercent = Number(
+        cell.risk_score ?? (cell.a1_rule_group === "A1_rule_vh" ? 86 : 62)
+      );
+
+      const preset = MOCK_SUBSCRIBER_PROFILE[cellCode];
+      const trafficGb = Number(cell.traffic_gb ?? 5);
+      const affectedSubscribers =
+        preset?.affected_subscribers ??
+        Math.min(500, Math.max(120, Math.round(trafficGb * 48 + (cell.a1_rule_group === "A1_rule_vh" ? 130 : 40))));
+      const vipSubscribers =
+        preset?.vip_subscribers ??
+        Math.min(10, Math.max(1, Math.round(affectedSubscribers / 60)));
+
+      // Công thức Mục 8.4: 0.40*S_sub + 0.30*S_vip + 0.20*S_risk + 0.10*S_scope
+      const subscriberScore = Math.min(affectedSubscribers / 500, 1) * 100;
+      const vipScore = Math.min(vipSubscribers / 10, 1) * 100;
+      const riskScore = Math.min(100, Math.max(0, riskPercent));
+      const scopeScore = (affectedCells / 3) * 100;
+
+      const rawScore =
+        0.4 * subscriberScore +
+        0.3 * vipScore +
+        0.2 * riskScore +
+        0.1 * scopeScore;
+
+      let priority = "P3";
+      let sla = { response_minutes: 60, resolution_minutes: 480, verification_minutes: 120 };
+      let slaHours = 8;
+      let actionRecommendation = "Theo dõi và tối ưu tham số trong khung SLA P3 (8 giờ)";
+
+      if (rawScore >= 75) {
+        priority = "P1";
+        sla = { response_minutes: 15, resolution_minutes: 120, verification_minutes: 120 };
+        slaHours = 2;
+        actionRecommendation = "Cứu hỏa khẩn cấp: Tiếp nhận trong 15 phút, xử lý trong 2 giờ (SLA P1)";
+      } else if (rawScore >= 45) {
+        priority = "P2";
+        sla = { response_minutes: 30, resolution_minutes: 240, verification_minutes: 120 };
+        slaHours = 4;
+        actionRecommendation = "Ưu tiên cao: Tiếp nhận trong 30 phút, can thiệp trong 4 giờ (SLA P2)";
+      }
+
+      const department =
+        cell.a1_rule_group === "A1_rule_vh"
+          ? "Phòng Vận hành"
+          : cell.a1_rule_group === "A1_rule_kt"
+          ? "Phòng Kỹ thuật"
+          : "Ổn định";
+
+      return {
+        ...cell,
+        cell_name: cellCode,
+        node_name: nodeKey,
+        priority,
+        priority_tier: priority,
+        priority_score: Number(rawScore.toFixed(2)),
+        data_source: "SIMULATED",
+        formula_version: "prototype-v1",
+        department,
+        sla,
+        sla_hours: slaHours,
+        action_recommendation: actionRecommendation,
+        inputs: {
+          affected_subscribers: affectedSubscribers,
+          vip_subscribers: vipSubscribers,
+          risk_percent: riskScore,
+          affected_cells: affectedCells,
+        },
+        score_components: {
+          subscriber_score: Number(subscriberScore.toFixed(2)),
+          vip_score: Number(vipScore.toFixed(2)),
+          risk_score: Number(riskScore.toFixed(2)),
+          scope_score: Number(scopeScore.toFixed(2)),
+        },
+      };
+    })
+    .sort((a, b) => b.priority_score - a.priority_score);
+}
+
+// Hàm tạo dữ liệu chẩn đoán mẫu chuẩn theo hợp đồng Mục 7 tài liệu 04 của Võ Anh Thao (S1 -> RRC -> E-RAB -> NONE)
+function buildMockDiagnosis(station, allStations = []) {
+  if (!station) return null;
+
+  const cellName = station.cell_name || station.station_code || "UNKNOWN_CELL";
+  const nodeName = station.node_name || station.station_code || "UNKNOWN_NODE";
+  const siblingCells = allStations.filter(
+    (item) => (item.node_name || item.station_code) === nodeName
+  );
+  const stationCells = siblingCells.length > 0 ? siblingCells : [station];
+  const totalCells = stationCells.length;
+  const comparableCells = totalCells;
+  const affectedCells = stationCells.filter(
+    (item) =>
+      Boolean(item.is_anomaly) ||
+      item.a1_rule_group === "A1_rule_vh" ||
+      item.a1_rule_group === "A1_rule_kt"
+  ).length;
+  const completeStationData = totalCells >= 3;
+
+  const flags = Array.isArray(station.a4_flags) ? station.a4_flags : [];
+  const isAnomaly =
+    Boolean(station.is_anomaly) ||
+    station.a1_rule_group === "A1_rule_vh" ||
+    station.a1_rule_group === "A1_rule_kt";
+  const serviceDrop = Number(station.service_drop_all ?? station.packet_loss_rate ?? 0);
+
+  let diagnosis = "NONE";
+  let recommendation = null;
+  let reason = "Cell đang vận hành ổn định trong ngưỡng KPI quy chuẩn VNPT NET.";
+
+  if (isAnomaly) {
+    if (flags.includes("A4_s1signallingfailure")) {
+      diagnosis = "S1";
+      recommendation = "Đi hiện trường";
+      reason =
+        "Phát hiện cờ A4_s1signallingfailure trên trạm. Nghi ngờ sự cố truyền dẫn S1 hoặc lỗi thiết bị chung cấp eNodeB, cần kiểm tra hiện trường.";
+    } else if (flags.includes("A4_rrcfailure") || flags.includes("A4_rrcincrease")) {
+      diagnosis = "RRC";
+      recommendation = "Đi hiện trường";
+      reason =
+        "Cell suy giảm kèm cờ báo hiệu RRC (A4_rrcfailure / A4_rrcincrease). Nghi ngờ lỗi cục bộ tại hướng phát sóng của ăng-ten, cần xác minh thiết bị và vùng phủ.";
+    } else if (
+      flags.includes("A4_erabrelabnormal") ||
+      flags.includes("A4_erabfailure") ||
+      serviceDrop > 3
+    ) {
+      diagnosis = "E-RAB";
+      recommendation = "Fix từ xa";
+      reason =
+        "Tỷ lệ rớt kết nối hoặc cờ E-RAB tăng cao bất thường. Đề xuất kiểm tra và can thiệp tối ưu tham số cấu hình từ xa.";
+    } else {
+      diagnosis = "NONE";
+      recommendation = null;
+      reason =
+        "Cell có dấu hiệu suy giảm KPI nhưng chưa đủ bằng chứng phân nhánh S1, RRC hoặc E-RAB. Cần theo dõi bổ sung dữ liệu.";
+    }
+  }
+
+  const department =
+    station.a1_rule_group === "A1_rule_vh"
+      ? "Phòng Vận hành"
+      : station.a1_rule_group === "A1_rule_kt"
+      ? "Phòng Kỹ thuật"
+      : null;
+
+  return {
+    cell_name: cellName,
+    node_name: nodeName,
+    enodeb_id: station.enodeb_id ?? null,
+    province_code: station.province_code || "VN",
+    sta_datetime: station.updated_at || new Date().toISOString(),
+    diagnosis,
+    is_anomaly: isAnomaly,
+    a1_rule_group: station.a1_rule_group || "NORMAL",
+    department,
+    recommendation,
+    reason,
+    total_cells: totalCells,
+    comparable_cells: comparableCells,
+    affected_cells: affectedCells,
+    complete_station_data: completeStationData,
+    kpi: {
+      cssr: station.cssr ?? null,
+      service_drop_all: station.service_drop_all ?? station.packet_loss_rate ?? null,
+      traffic_gb: station.traffic_gb ?? null,
+    },
+    a4_flags: flags,
+    data_source: "MOCK_CONTRACT_V2",
+    station_cells: stationCells.map((c) => ({
+      cell_name: c.cell_name || c.station_code,
+      is_anomaly: Boolean(c.is_anomaly),
+      a1_rule_group: c.a1_rule_group || "NORMAL",
+      a4_flags: Array.isArray(c.a4_flags) ? c.a4_flags : [],
+    })),
+  };
+}
+
 function App() {
-  // 1. Khai báo các State quản lý danh sách Trạm / Cell, Cụm suy giảm Tầng 3 và nguồn dữ liệu
+  // 1. Khai báo các State quản lý danh sách Trạm / Cell, Cụm suy giảm Tầng 3, Ưu tiên P1/P2/P3 và Chẩn đoán
   const [allStations, setAllStations] = useState(mockStations);
   const [clusters, setClusters] = useState(mockDegradedClusters);
   const [a4Stats, setA4Stats] = useState(() => buildLocalA4Breakdown(mockStations, "ALL"));
+  const [priorityList, setPriorityList] = useState(() =>
+    buildMockPriorityRanking(mockStations, "ALL")
+  );
+  const [diagnosisData, setDiagnosisData] = useState(null);
+  const [diagnosisLoading, setDiagnosisLoading] = useState(false);
   const [dataSource, setDataSource] = useState("MOCK");
   const [preferMode, setPreferMode] = useState("AUTO"); // "AUTO" | "MOCK"
   const [loading, setLoading] = useState(true);
@@ -114,14 +336,16 @@ function App() {
       setLoading(true);
       // Gọi song song API danh sách Cell, danh sách trạm BTS và Cụm khu vực suy giảm Tầng 3
       const [cellsGeoJSON, spatialData, clustersGeoJSON] = await Promise.all([
-        getVnptCellsGeoJSON().catch(() => null),
-        getSpatialMapData().catch(() => null),
-        getDegradedClustersGeoJSON().catch(() => null),
+        apiService.getVnptCellsGeoJSON().catch(() => null),
+        apiService.getSpatialMapData().catch(() => null),
+        apiService.getDegradedClustersGeoJSON().catch(() => null),
       ]);
 
-      const cellItems = cellsGeoJSON ? extractStationCoordinates(cellsGeoJSON) : [];
+      const cellItems = cellsGeoJSON ? apiService.extractStationCoordinates(cellsGeoJSON) : [];
       const stationItems = Array.isArray(spatialData?.stations) ? spatialData.stations : [];
-      const clusterItems = clustersGeoJSON ? extractClusterZonesForMap(clustersGeoJSON) : [];
+      const clusterItems = clustersGeoJSON
+        ? apiService.extractClusterZonesForMap(clustersGeoJSON)
+        : [];
 
       // Ưu tiên hiển thị danh sách Cell 4G chuẩn mô hình 1 Trạm - 3 Cell
       const combined = cellItems.length > 0 ? cellItems : stationItems;
@@ -151,7 +375,6 @@ function App() {
       loadStations();
     }, 0);
 
-    // Hủy lịch tải dữ liệu nếu effect được dọn dẹp
     return () => clearTimeout(timer);
   }, [loadStations]);
 
@@ -159,16 +382,18 @@ function App() {
   useEffect(() => {
     let isCancelled = false;
 
-    const loadA4Stats = async () => {
+    const timer = setTimeout(async () => {
       if (preferMode === "MOCK" || dataSource === "MOCK") {
-        setA4Stats(buildLocalA4Breakdown(allStations, selectedProvince));
+        if (!isCancelled) {
+          setA4Stats(buildLocalA4Breakdown(allStations, selectedProvince));
+        }
         return;
       }
 
       try {
         const params =
           selectedProvince !== "ALL" ? { province_code: selectedProvince } : {};
-        const response = await getA4BreakdownStats(params);
+        const response = await apiService.getA4BreakdownStats(params);
         if (!isCancelled && response && Array.isArray(response.data)) {
           setA4Stats(response);
         } else if (!isCancelled) {
@@ -179,16 +404,104 @@ function App() {
           setA4Stats(buildLocalA4Breakdown(allStations, selectedProvince));
         }
       }
-    };
-
-    loadA4Stats();
+    }, 0);
 
     return () => {
       isCancelled = true;
+      clearTimeout(timer);
     };
   }, [allStations, dataSource, preferMode, selectedProvince]);
 
-  // 5. Lọc danh sách Trạm / Cell theo 4 điều kiện: Mức rủi ro + Tỉnh + Nhóm lỗi VNPT + Từ khóa tìm kiếm
+  // 5. Tải Bảng xếp hạng ưu tiên P1 / P2 / P3 (#4): Tự chuyển sang getPriorityRanking() khi Lân bàn giao
+  useEffect(() => {
+    let isCancelled = false;
+
+    const timer = setTimeout(async () => {
+      const hasPriorityApi = typeof apiService.getPriorityRanking === "function";
+
+      if (preferMode === "MOCK" || dataSource === "MOCK" || !hasPriorityApi) {
+        if (!isCancelled) {
+          setPriorityList(buildMockPriorityRanking(allStations, selectedProvince));
+        }
+        return;
+      }
+
+      try {
+        const params =
+          selectedProvince !== "ALL" ? { province: selectedProvince } : {};
+        const response = await apiService.getPriorityRanking(params);
+        const rows = Array.isArray(response?.data)
+          ? response.data
+          : Array.isArray(response)
+          ? response
+          : [];
+        if (!isCancelled && rows.length > 0) {
+          setPriorityList(rows);
+        } else if (!isCancelled) {
+          setPriorityList(buildMockPriorityRanking(allStations, selectedProvince));
+        }
+      } catch {
+        if (!isCancelled) {
+          setPriorityList(buildMockPriorityRanking(allStations, selectedProvince));
+        }
+      }
+    }, 0);
+
+    return () => {
+      isCancelled = true;
+      clearTimeout(timer);
+    };
+  }, [allStations, dataSource, preferMode, selectedProvince]);
+
+  // 6. Tải kết quả Chẩn đoán lỗi Cell (#8) khi người dùng chọn 1 Cell: Tự chuyển sang getDiagnosis() khi Lân bàn giao
+  useEffect(() => {
+    let isCancelled = false;
+
+    const timer = setTimeout(async () => {
+      if (!selectedStation) {
+        if (!isCancelled) {
+          setDiagnosisData(null);
+          setDiagnosisLoading(false);
+        }
+        return;
+      }
+
+      const cellName = selectedStation.cell_name || selectedStation.station_code;
+      const hasDiagnosisApi = typeof apiService.getDiagnosis === "function";
+
+      if (preferMode === "MOCK" || dataSource === "MOCK" || !hasDiagnosisApi || !cellName) {
+        if (!isCancelled) {
+          setDiagnosisData(buildMockDiagnosis(selectedStation, allStations));
+          setDiagnosisLoading(false);
+        }
+        return;
+      }
+
+      try {
+        if (!isCancelled) setDiagnosisLoading(true);
+        const response = await apiService.getDiagnosis(cellName);
+        const payload = response?.data || response;
+        if (!isCancelled && payload && payload.diagnosis) {
+          setDiagnosisData(payload);
+        } else if (!isCancelled) {
+          setDiagnosisData(buildMockDiagnosis(selectedStation, allStations));
+        }
+      } catch {
+        if (!isCancelled) {
+          setDiagnosisData(buildMockDiagnosis(selectedStation, allStations));
+        }
+      } finally {
+        if (!isCancelled) setDiagnosisLoading(false);
+      }
+    }, 0);
+
+    return () => {
+      isCancelled = true;
+      clearTimeout(timer);
+    };
+  }, [selectedStation, allStations, dataSource, preferMode]);
+
+  // 7. Lọc danh sách Trạm / Cell theo 4 điều kiện: Mức rủi ro + Tỉnh + Nhóm lỗi VNPT + Từ khóa tìm kiếm
   const filteredStations = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
 
@@ -216,7 +529,7 @@ function App() {
     });
   }, [allStations, selectedRisk, selectedProvince, selectedRuleGroup, searchTerm]);
 
-  // 6. Lọc danh sách Cụm khu vực suy giảm Tầng 3 đồng bộ theo Tỉnh đang chọn
+  // 8. Lọc danh sách Cụm khu vực suy giảm Tầng 3 đồng bộ theo Tỉnh đang chọn
   const filteredClusters = useMemo(() => {
     if (selectedProvince === "ALL") {
       return clusters;
@@ -227,7 +540,7 @@ function App() {
     );
   }, [clusters, selectedProvince]);
 
-  // 7. Tính toán số liệu trên thanh thống kê nhanh Header NOC
+  // 9. Tính toán số liệu trên thanh thống kê nhanh Header NOC
   const kpiSummary = useMemo(() => {
     const totalCells = allStations.length;
 
@@ -262,7 +575,6 @@ function App() {
         )
         .map((s) => s.node_name || s.province_code || s.station_code)
     );
-    // Ưu tiên khớp đúng tổng số Cụm khu vực suy giảm Tầng 3
     const warningAreas = clusters.length > 0 ? clusters.length : warningAreaSet.size;
 
     const stableCells = Math.max(0, totalCells - degradedCells);
@@ -307,9 +619,34 @@ function App() {
     setSelectedCluster(null);
   };
 
+  // Hàm xử lý khi bấm chọn 1 Cell trong Tab Ưu tiên (P1/P2/P3): bản đồ bay flyTo tới Cell và mở Panel chẩn đoán
+  const handleSelectPriorityCell = (priorityItem) => {
+    if (!priorityItem) return;
+    const matched =
+      allStations.find(
+        (s) =>
+          (s.cell_name && s.cell_name === priorityItem.cell_name) ||
+          (s.station_code && s.station_code === priorityItem.cell_name)
+      ) || priorityItem;
+
+    setSelectedStation(matched);
+    setSelectedCluster(null);
+
+    const lat = Number(matched.latitude ?? priorityItem.latitude);
+    const lng = Number(matched.longitude ?? priorityItem.longitude);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      setMapFocus({ center: [lat, lng], zoom: 15, ts: Date.now() });
+    }
+  };
+
+  // Hàm đóng Panel chẩn đoán Cell
+  const handleClearSelectedStation = () => {
+    setSelectedStation(null);
+  };
+
   return (
     <div className="app app-layout">
-      {/* Cột trái: Thanh Sidebar hiển thị Cụm Tầng 3, Thống kê A4, Danh sách 1 Trạm - 3 Cell và Dự báo AI */}
+      {/* Cột trái: Thanh Sidebar NOC v2 (Ưu tiên P1/P2/P3, Panel Chẩn đoán, Cell & AI, Cụm Tầng 3, Lỗi A4) */}
       <Sidebar
         stations={filteredStations}
         allStations={allStations}
@@ -325,10 +662,15 @@ function App() {
         onSearchChange={setSearchTerm}
         selectedStation={selectedStation}
         onSelectStation={handleSelectStation}
+        onClearSelectedStation={handleClearSelectedStation}
         clusters={filteredClusters}
         selectedCluster={selectedCluster}
         onSelectCluster={handleSelectCluster}
         a4Stats={a4Stats}
+        priorityList={priorityList}
+        onSelectPriorityCell={handleSelectPriorityCell}
+        diagnosisData={diagnosisData}
+        diagnosisLoading={diagnosisLoading}
         loading={loading}
         dataSource={dataSource}
       />

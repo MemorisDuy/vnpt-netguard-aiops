@@ -1,5 +1,5 @@
 // ==============================================================================
-// COMPONENT: THANH ĐIỀU KHIỂN SIDEBAR NOC - CỤM TẦNG 3, THỐNG KÊ A4 & DỰ BÁO AI
+// COMPONENT: THANH ĐIỀU KHIỂN SIDEBAR NOC V2 - ƯU TIÊN P1/P2/P3 & CHẨN ĐOÁN CELL
 // Đề tài N3.2: Hệ thống dự báo khu vực có nguy cơ suy giảm chất lượng mạng
 // Phụ trách: Minh Trường (UI Dashboard) & Võ Ngọc Quý (Web GIS Engineer)
 // ==============================================================================
@@ -23,6 +23,14 @@ const COLOR_FILTER_OPTIONS = [
   { code: "A1_rule_vh", label: "Vận hành", dotClass: "led-red" },
   { code: "A1_rule_kt", label: "Kỹ thuật", dotClass: "led-yellow" },
   { code: "NORMAL", label: "Ổn định", dotClass: "led-green" },
+];
+
+// Bộ lọc nhanh 3 hạng ưu tiên cứu hỏa P1 / P2 / P3
+const PRIORITY_TIER_OPTIONS = [
+  { code: "ALL", label: "Tất cả" },
+  { code: "P1", label: "P1 Đỏ" },
+  { code: "P2", label: "P2 Cam" },
+  { code: "P3", label: "P3 Vàng" },
 ];
 
 // Hàm dự báo dự phòng cục bộ theo ngưỡng KPI VNPT NET khi Backend cổng 5000 chưa bật
@@ -60,6 +68,54 @@ function buildOfflinePrediction(station) {
   };
 }
 
+// Hàm định dạng mốc thời gian KPI dễ đọc cho kỹ sư NOC
+function formatDateTime(value) {
+  if (!value) return "Chưa có";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString("vi-VN", { hour12: false });
+}
+
+// Hàm ánh xạ mã chẩn đoán (RRC, S1, E-RAB, NONE) sang nhãn hiển thị và lớp màu
+function getDiagnosisMeta(diagnosisData) {
+  const code = String(diagnosisData?.diagnosis || "NONE").toUpperCase();
+  const isAnomaly = Boolean(diagnosisData?.is_anomaly);
+
+  if (code === "S1") {
+    return {
+      code: "S1",
+      label: "Lỗi truyền dẫn / Báo hiệu S1",
+      badgeClass: "diag-s1",
+    };
+  }
+  if (code === "RRC") {
+    return {
+      code: "RRC",
+      label: "Lỗi vô tuyến / Kết nối RRC",
+      badgeClass: "diag-rrc",
+    };
+  }
+  if (code === "E-RAB") {
+    return {
+      code: "E-RAB",
+      label: "Lỗi rớt kênh lưu lượng E-RAB",
+      badgeClass: "diag-erab",
+    };
+  }
+  if (isAnomaly) {
+    return {
+      code: "NONE",
+      label: "Chưa xác định nguyên nhân",
+      badgeClass: "diag-unknown",
+    };
+  }
+  return {
+    code: "NONE",
+    label: "Mạng vận hành ổn định",
+    badgeClass: "diag-normal",
+  };
+}
+
 const Sidebar = ({
   stations = [],
   allStations = [],
@@ -74,15 +130,21 @@ const Sidebar = ({
   onSearchChange,
   selectedStation = null,
   onSelectStation,
+  onClearSelectedStation,
   clusters = [],
   selectedCluster = null,
   onSelectCluster,
   a4Stats = null,
+  priorityList = [],
+  onSelectPriorityCell,
+  diagnosisData = null,
+  diagnosisLoading = false,
   loading = false,
   dataSource = "MOCK",
 }) => {
-  // 3 Tab điều khiển gọn gàng chuẩn NOC: Cell & AI | Cụm Tầng 3 | Lỗi A4
-  const [activeTab, setActiveTab] = useState("cells");
+  // 4 Tab điều khiển chuẩn NOC v2: Ưu tiên | Cell & AI | Cụm Tầng 3 | Lỗi A4
+  const [activeTab, setActiveTab] = useState("priority");
+  const [priorityTierFilter, setPriorityTierFilter] = useState("ALL");
   const [aiPredictions, setAiPredictions] = useState({});
 
   // Đếm nhanh số lượng 3 màu (Đỏ VH / Vàng KT / Xanh Ổn định) theo tỉnh đang chọn
@@ -103,6 +165,31 @@ const Sidebar = ({
     });
     return { ALL: base.length, A1_rule_vh: vh, A1_rule_kt: kt, NORMAL: normal };
   }, [allStations, selectedProvince]);
+
+  // Đếm số Cell theo từng hạng ưu tiên P1 / P2 / P3
+  const priorityCounts = useMemo(() => {
+    const counts = { ALL: priorityList.length, P1: 0, P2: 0, P3: 0 };
+    priorityList.forEach((item) => {
+      const tier = String(item.priority || item.priority_tier || "P3").toUpperCase();
+      if (counts[tier] !== undefined) counts[tier] += 1;
+    });
+    return counts;
+  }, [priorityList]);
+
+  // Lọc danh sách Tab Ưu tiên theo hạng P1/P2/P3 và từ khóa tìm kiếm
+  const filteredPriorityList = useMemo(() => {
+    const keyword = searchTerm.trim().toLowerCase();
+    return priorityList.filter((item) => {
+      const tier = String(item.priority || item.priority_tier || "P3").toUpperCase();
+      const matchesTier = priorityTierFilter === "ALL" || tier === priorityTierFilter;
+      const matchesKeyword =
+        !keyword ||
+        String(item.cell_name || "").toLowerCase().includes(keyword) ||
+        String(item.node_name || "").toLowerCase().includes(keyword) ||
+        String(item.province_code || "").toLowerCase().includes(keyword);
+      return matchesTier && matchesKeyword;
+    });
+  }, [priorityList, priorityTierFilter, searchTerm]);
 
   // Hàm chuyển mã mức độ rủi ro sang tiếng Việt hiển thị trên Badge
   const getRiskLabel = (riskLevel) => {
@@ -160,7 +247,6 @@ const Sidebar = ({
         },
       }));
     } catch {
-      // Nếu Backend/AI Service đang tắt thì dùng bộ đánh giá dự phòng cục bộ
       const fallbackResult = buildOfflinePrediction(station);
       setAiPredictions((prev) => ({
         ...prev,
@@ -174,6 +260,10 @@ const Sidebar = ({
   };
 
   const a4List = Array.isArray(a4Stats?.data) ? a4Stats.data : [];
+  const diagMeta = diagnosisData ? getDiagnosisMeta(diagnosisData) : null;
+  const isFieldRecommendation = String(diagnosisData?.recommendation || "")
+    .toLowerCase()
+    .includes("hiện trường");
 
   return (
     <aside className="sidebar-container">
@@ -183,7 +273,7 @@ const Sidebar = ({
           <span className="sidebar-brand-badge">VNPT</span>
           <div>
             <h2 className="sidebar-title">VNPT NetGuard</h2>
-            <p className="sidebar-subtitle">Giám sát 1 Trạm - 3 Cell &amp; Cụm Tầng 3</p>
+            <p className="sidebar-subtitle">Điều hành NOC v2 - Ưu tiên &amp; Chẩn đoán</p>
           </div>
         </div>
         <div className="sidebar-counter-row">
@@ -241,8 +331,15 @@ const Sidebar = ({
         ))}
       </div>
 
-      {/* 5. Thanh chuyển 3 Tab gọn gàng (Cell & AI | Cụm Tầng 3 | Lỗi A4) */}
+      {/* 5. Thanh chuyển 4 Tab điều khiển NOC v2 (Ưu tiên | Cell & AI | Cụm Tầng 3 | Lỗi A4) */}
       <div className="sidebar-tabs">
+        <button
+          type="button"
+          className={`sidebar-tab-btn ${activeTab === "priority" ? "active" : ""}`}
+          onClick={() => setActiveTab("priority")}
+        >
+          Ưu tiên <span className="tab-badge">{priorityList.length}</span>
+        </button>
         <button
           type="button"
           className={`sidebar-tab-btn ${activeTab === "cells" ? "active" : ""}`}
@@ -266,9 +363,209 @@ const Sidebar = ({
         </button>
       </div>
 
-      {/* Vùng cuộn hiển thị đúng 1 Tab đang chọn — không bị rối */}
+      {/* Vùng cuộn hiển thị Panel chẩn đoán Cell đang chọn (#8) + Nội dung Tab hiện tại */}
       <div className="sidebar-scroll-body">
-        {/* TAB 2: Khu vực suy giảm tập trung (Tầng 3 - PostGIS Clustering) */}
+        {/* PANEL CHẨN ĐOÁN NGUYÊN NHÂN LỖI CELL (#8 - ĐỒNG BỘ HỢP ĐỒNG TÀI LIỆU 04) */}
+        {selectedStation && (
+          <section className="diagnosis-panel">
+            <div className="diagnosis-panel-header">
+              <div>
+                <div className="diagnosis-panel-kicker">PANEL CHẨN ĐOÁN CELL (#8)</div>
+                <h3 className="diagnosis-panel-title">
+                  {diagnosisData?.cell_name ||
+                    selectedStation.cell_name ||
+                    selectedStation.station_code}
+                </h3>
+                <div className="diagnosis-panel-sub">
+                  Trạm eNodeB:{" "}
+                  <strong>
+                    {diagnosisData?.node_name ||
+                      selectedStation.node_name ||
+                      "Chưa xác định"}
+                  </strong>{" "}
+                  ({diagnosisData?.province_code || selectedStation.province_code || "VN"})
+                </div>
+              </div>
+              {onClearSelectedStation && (
+                <button
+                  type="button"
+                  className="diagnosis-close-btn"
+                  onClick={onClearSelectedStation}
+                >
+                  Đóng
+                </button>
+              )}
+            </div>
+
+            {diagnosisLoading && (
+              <p className="diagnosis-loading">Đang chạy cây chẩn đoán nguyên nhân Cell...</p>
+            )}
+
+            {!diagnosisLoading && diagnosisData && diagMeta && (
+              <div className="diagnosis-body">
+                {/* Hàng nhãn chẩn đoán RRC / S1 / E-RAB / NONE và Phương án xử lý */}
+                <div className="diagnosis-badges-row">
+                  <span className={`diag-badge ${diagMeta.badgeClass}`}>
+                    {diagMeta.code}: {diagMeta.label}
+                  </span>
+
+                  {diagnosisData.recommendation ? (
+                    <span
+                      className={`diag-action-badge ${
+                        isFieldRecommendation ? "action-field" : "action-remote"
+                      }`}
+                    >
+                      {diagnosisData.recommendation}
+                    </span>
+                  ) : (
+                    <span className="diag-action-badge action-monitor">
+                      {diagnosisData.is_anomaly ? "Cần theo dõi thêm" : "Vận hành ổn định"}
+                    </span>
+                  )}
+                </div>
+
+                {/* Thông tin phòng phụ trách, phạm vi Cell lỗi cùng trạm và mốc thời gian KPI */}
+                <div className="diagnosis-info-grid">
+                  <div className="diag-info-item">
+                    <span>Phòng phụ trách</span>
+                    <strong>{diagnosisData.department || "Chưa phân công"}</strong>
+                  </div>
+                  <div className="diag-info-item">
+                    <span>Ảnh hưởng cùng trạm</span>
+                    <strong>
+                      {diagnosisData.affected_cells ?? 0} / {diagnosisData.total_cells ?? 0} Cell
+                    </strong>
+                  </div>
+                  <div className="diag-info-item diag-info-full">
+                    <span>Thời điểm cập nhật KPI</span>
+                    <strong>{formatDateTime(diagnosisData.sta_datetime)}</strong>
+                  </div>
+                </div>
+
+                {/* Cảnh báo khi complete_station_data = false theo yêu cầu Mục 10.4 tài liệu 04 */}
+                {diagnosisData.complete_station_data === false && (
+                  <div className="diagnosis-warning-box">
+                    Chưa đủ dữ liệu so sánh phạm vi ảnh hưởng (trạm chưa đủ 3 Cell cùng khung giờ).
+                  </div>
+                )}
+
+                {/* Lý do chẩn đoán bằng tiếng Việt */}
+                <p className="diagnosis-reason">{diagnosisData.reason}</p>
+
+                {/* Danh sách cờ A4 phát hiện trên Cell nếu có */}
+                {Array.isArray(diagnosisData.a4_flags) && diagnosisData.a4_flags.length > 0 && (
+                  <div className="diagnosis-flags-row">
+                    {diagnosisData.a4_flags.map((flag) => (
+                      <span key={flag} className="diag-flag-pill">
+                        {flag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* TAB 1 (MỚI #4): Bảng xếp hạng ưu tiên cứu hỏa P1 (Đỏ) / P2 (Cam) / P3 (Vàng) */}
+        {activeTab === "priority" && (
+          <section className="sidebar-section">
+            <div className="priority-filter-bar">
+              {PRIORITY_TIER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  className={`priority-pill-btn tier-${opt.code.toLowerCase()} ${
+                    priorityTierFilter === opt.code ? "active" : ""
+                  }`}
+                  onClick={() => setPriorityTierFilter(opt.code)}
+                >
+                  <span>{opt.label}</span>
+                  <strong>{priorityCounts[opt.code] ?? 0}</strong>
+                </button>
+              ))}
+            </div>
+
+            <div className="priority-list">
+              {filteredPriorityList.length === 0 ? (
+                <p className="section-empty-text">
+                  Không có Cell ưu tiên khớp điều kiện lọc hiện tại.
+                </p>
+              ) : (
+                filteredPriorityList.map((item, idx) => {
+                  const tier = String(item.priority || item.priority_tier || "P3").toUpperCase();
+                  const tierClass = tier.toLowerCase();
+                  const isSelected =
+                    selectedStation &&
+                    (selectedStation.cell_name === item.cell_name ||
+                      selectedStation.station_code === item.cell_name);
+
+                  const affectedSub = item.inputs?.affected_subscribers;
+                  const vipSub = item.inputs?.vip_subscribers;
+                  const slaResponse = item.sla?.response_minutes;
+                  const slaHours =
+                    item.sla_hours ??
+                    (item.sla?.resolution_minutes
+                      ? Math.round(item.sla.resolution_minutes / 60)
+                      : null);
+
+                  return (
+                    <div
+                      key={item.cell_name || item.id || idx}
+                      className={`priority-card priority-${tierClass} ${
+                        isSelected ? "selected" : ""
+                      }`}
+                      onClick={() => {
+                        if (onSelectPriorityCell) {
+                          onSelectPriorityCell(item);
+                        } else if (onSelectStation) {
+                          onSelectStation(item);
+                        }
+                      }}
+                    >
+                      <div className="priority-card-top">
+                        <div className="priority-title-wrap">
+                          <span className={`priority-tier-badge badge-${tierClass}`}>{tier}</span>
+                          <span className="priority-cell-code">{item.cell_name}</span>
+                        </div>
+                        <span className="priority-score-value">
+                          {Number(item.priority_score ?? 0).toFixed(1)} điểm
+                        </span>
+                      </div>
+
+                      <div className="priority-meta-row">
+                        <span className="meta-pill">{item.province_code || "VN"}</span>
+                        {item.department && <span className="meta-pill">{item.department}</span>}
+                        {slaHours && <span className="meta-pill">SLA {slaHours}h</span>}
+                      </div>
+
+                      <div className="priority-stats-line">
+                        {affectedSub !== undefined ? (
+                          <span>
+                            Thuê bao ảnh hưởng: <strong>{affectedSub}</strong> (VIP:{" "}
+                            <strong>{vipSub ?? 0}</strong>)
+                          </span>
+                        ) : (
+                          <span>
+                            Lưu lượng: <strong>{item.traffic_gb ?? 0} GB</strong> | CSSR:{" "}
+                            <strong>{item.cssr ?? 0}%</strong>
+                          </span>
+                        )}
+                        {slaResponse && <span> | Phản hồi: {slaResponse}p</span>}
+                      </div>
+
+                      {item.action_recommendation && (
+                        <div className="priority-action-note">{item.action_recommendation}</div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 3: Khu vực suy giảm tập trung (Tầng 3 - PostGIS Clustering) */}
         {activeTab === "clusters" && (
           <section className="sidebar-section">
             <div className="cluster-list">
@@ -328,7 +625,7 @@ const Sidebar = ({
           </section>
         )}
 
-        {/* TAB 3: Thống kê nhanh nguyên nhân gốc Tầng 2 (7 cờ A4 của Võ Anh Thao) */}
+        {/* TAB 4: Thống kê nhanh nguyên nhân gốc Tầng 2 (7 cờ A4 của Võ Anh Thao) */}
         {activeTab === "a4" && (
           <section className="sidebar-section">
             <div className="a4-stats-box">
@@ -372,7 +669,7 @@ const Sidebar = ({
           </section>
         )}
 
-        {/* TAB 1: Danh sách thẻ Trạm và 3 Cell con (CELL_NAME) kèm nút Dự báo AI */}
+        {/* TAB 2: Danh sách thẻ Trạm và 3 Cell con (CELL_NAME) kèm nút Dự báo AI */}
         {activeTab === "cells" && (
           <div className="station-list">
             {loading && <p className="sidebar-status">Đang đồng bộ danh sách trạm và cell...</p>}
@@ -383,162 +680,155 @@ const Sidebar = ({
 
             {!loading &&
               stations.map((station) => {
-              const cellKey = String(station.id ?? station.cell_name ?? station.station_code);
-              const riskKey = String(station.risk_level || "LOW").toLowerCase();
-              const isSelected =
-                selectedStation &&
-                (selectedStation.id === station.id ||
-                  selectedStation.station_code === station.station_code ||
-                  (selectedStation.cell_name &&
-                    selectedStation.cell_name === station.cell_name));
+                const cellKey = String(station.id ?? station.cell_name ?? station.station_code);
+                const riskKey = String(station.risk_level || "LOW").toLowerCase();
+                const isSelected =
+                  selectedStation &&
+                  (selectedStation.id === station.id ||
+                    selectedStation.station_code === station.station_code ||
+                    (selectedStation.cell_name &&
+                      selectedStation.cell_name === station.cell_name));
 
-              const nodeKey = station.node_name || station.station_code;
-              const siblingCells = cellsByNodeName[nodeKey] || [];
-              const aiState = aiPredictions[cellKey];
-              const aiPred = aiState?.result?.prediction;
-              const rawRiskPercent =
-                aiPred?.risk_percent ??
-                (aiPred?.risk_probability !== undefined
-                  ? Math.round(Number(aiPred.risk_probability) * 100)
-                  : null);
-              const aiRiskPercent =
-                rawRiskPercent !== null
-                  ? String(rawRiskPercent).replace(/%/g, "").trim()
-                  : null;
+                const nodeKey = station.node_name || station.station_code;
+                const siblingCells = cellsByNodeName[nodeKey] || [];
+                const aiState = aiPredictions[cellKey];
+                const aiPred = aiState?.result?.prediction;
+                const rawRiskPercent =
+                  aiPred?.risk_percent ??
+                  (aiPred?.risk_probability !== undefined
+                    ? Math.round(Number(aiPred.risk_probability) * 100)
+                    : null);
+                const aiRiskPercent =
+                  rawRiskPercent !== null
+                    ? String(rawRiskPercent).replace(/%/g, "").trim()
+                    : null;
 
-              return (
-                <div
-                  key={cellKey}
-                  className={`station-card ${isSelected ? "selected" : ""}`}
-                  onClick={() => onSelectStation && onSelectStation(station)}
-                >
-                  {/* Dòng trên cùng: Mã CELL_NAME + Nhãn màu mức độ rủi ro */}
-                  <div className="station-card-top">
-                    <span className="station-code">
-                      {station.cell_name || station.station_code}
-                    </span>
-                    <span className={`risk-badge risk-${riskKey}`}>
-                      {getRiskLabel(station.risk_level)}
-                    </span>
-                  </div>
+                return (
+                  <div
+                    key={cellKey}
+                    className={`station-card ${isSelected ? "selected" : ""}`}
+                    onClick={() => onSelectStation && onSelectStation(station)}
+                  >
+                    <div className="station-card-top">
+                      <span className="station-code">
+                        {station.cell_name || station.station_code}
+                      </span>
+                      <span className={`risk-badge risk-${riskKey}`}>
+                        {getRiskLabel(station.risk_level)}
+                      </span>
+                    </div>
 
-                  {/* Tên vị trí đặt Trạm và Cell */}
-                  <h3 className="station-name">{station.station_name}</h3>
+                    <h3 className="station-name">{station.station_name}</h3>
 
-                  {/* Hiển thị mã Trạm cha eNodeB (node_name) và các nhãn Tỉnh, Nhóm lỗi VNPT */}
-                  <div className="station-meta-row">
-                    {station.node_name && (
-                      <span className="meta-pill">Trạm: {station.node_name}</span>
+                    <div className="station-meta-row">
+                      {station.node_name && (
+                        <span className="meta-pill">Trạm: {station.node_name}</span>
+                      )}
+                      {station.province_code && (
+                        <span className="meta-pill">{station.province_code}</span>
+                      )}
+                      {station.a1_rule_group && (
+                        <span className={`meta-pill rule-${station.a1_rule_group}`}>
+                          {getRuleTag(station.a1_rule_group)}
+                        </span>
+                      )}
+                    </div>
+
+                    {siblingCells.length > 1 && (
+                      <div className="station-meta-row sibling-cells-row">
+                        {siblingCells.map((cellItem) => {
+                          const cellCode = cellItem.cell_name || cellItem.station_code;
+                          const isCurrentCell =
+                            cellCode === (station.cell_name || station.station_code);
+                          return (
+                            <span
+                              key={cellCode}
+                              className={`meta-pill sibling-pill ${
+                                cellItem.a1_rule_group
+                                  ? `rule-${cellItem.a1_rule_group}`
+                                  : ""
+                              } ${isCurrentCell ? "current-cell" : ""}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (onSelectStation) {
+                                  onSelectStation(cellItem);
+                                }
+                              }}
+                            >
+                              {cellCode}
+                            </span>
+                          );
+                        })}
+                      </div>
                     )}
-                    {station.province_code && (
-                      <span className="meta-pill">{station.province_code}</span>
-                    )}
-                    {station.a1_rule_group && (
-                      <span className={`meta-pill rule-${station.a1_rule_group}`}>
-                        {getRuleTag(station.a1_rule_group)}
-                      </span>
-                    )}
-                  </div>
 
-                  {/* Hiển thị danh sách 3 Cell con (CELL_NAME) thuộc cùng Trạm eNodeB */}
-                  {siblingCells.length > 1 && (
-                    <div className="station-meta-row sibling-cells-row">
-                      {siblingCells.map((cellItem) => {
-                        const cellCode = cellItem.cell_name || cellItem.station_code;
-                        const isCurrentCell =
-                          cellCode === (station.cell_name || station.station_code);
-                        return (
-                          <span
-                            key={cellCode}
-                            className={`meta-pill sibling-pill ${
-                              cellItem.a1_rule_group
-                                ? `rule-${cellItem.a1_rule_group}`
-                                : ""
-                            } ${isCurrentCell ? "current-cell" : ""}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (onSelectStation) {
-                                onSelectStation(cellItem);
-                              }
-                            }}
-                          >
-                            {cellCode}
-                          </span>
-                        );
-                      })}
+                    <div className="station-metrics">
+                      <div className="metric-item">
+                        <span className="metric-label">CSSR / Trễ</span>
+                        <span className="metric-value">
+                          {station.cssr !== undefined
+                            ? `${station.cssr}%`
+                            : `${station.latency_ms} ms`}
+                        </span>
+                      </div>
+                      <div className="metric-item">
+                        <span className="metric-label">Drop / Mất gói</span>
+                        <span className="metric-value">
+                          {station.service_drop_all ?? station.packet_loss_rate}%
+                        </span>
+                      </div>
+                      <div className="metric-item">
+                        <span className="metric-label">Thông lượng</span>
+                        <span className="metric-value">
+                          {station.user_dl_avg_thput ?? station.throughput_mbps} Mbps
+                        </span>
+                      </div>
                     </div>
-                  )}
 
-                  {/* Dòng chỉ số đo chất lượng mạng (CSSR/Trễ, Drop/Mất gói, Thông lượng) */}
-                  <div className="station-metrics">
-                    <div className="metric-item">
-                      <span className="metric-label">CSSR / Trễ</span>
-                      <span className="metric-value">
-                        {station.cssr !== undefined
-                          ? `${station.cssr}%`
-                          : `${station.latency_ms} ms`}
-                      </span>
+                    <div className="station-ai-actions">
+                      <button
+                        type="button"
+                        className="ai-predict-btn"
+                        disabled={Boolean(aiState?.loading)}
+                        onClick={(e) => handlePredictCell(e, station)}
+                      >
+                        {aiState?.loading ? "Đang dự báo AI..." : "Dự báo AI"}
+                      </button>
                     </div>
-                    <div className="metric-item">
-                      <span className="metric-label">Drop / Mất gói</span>
-                      <span className="metric-value">
-                        {station.service_drop_all ?? station.packet_loss_rate}%
-                      </span>
-                    </div>
-                    <div className="metric-item">
-                      <span className="metric-label">Thông lượng</span>
-                      <span className="metric-value">
-                        {station.user_dl_avg_thput ?? station.throughput_mbps} Mbps
-                      </span>
-                    </div>
-                  </div>
 
-                  {/* Thanh thao tác Dự báo AI (gọi predictVnptCellRisk) */}
-                  <div className="station-ai-actions">
-                    <button
-                      type="button"
-                      className="ai-predict-btn"
-                      disabled={Boolean(aiState?.loading)}
-                      onClick={(e) => handlePredictCell(e, station)}
-                    >
-                      {aiState?.loading ? "Đang dự báo AI..." : "Dự báo AI"}
-                    </button>
-                  </div>
-
-                  {/* Hộp hiển thị kết quả Dự báo AI ngay trên thẻ Cell */}
-                  {aiPred && (
-                    <div
-                      className={`ai-result-box ai-risk-${String(
-                        aiPred.risk_level || "LOW"
-                      ).toLowerCase()}`}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="ai-result-header">
-                        <strong>
-                          AI: {aiPred.risk_level_vn || getRiskLabel(aiPred.risk_level)}
-                        </strong>
-                        {aiRiskPercent !== null && (
-                          <span className="ai-prob-badge">{aiRiskPercent}% rủi ro</span>
+                    {aiPred && (
+                      <div
+                        className={`ai-result-box ai-risk-${String(
+                          aiPred.risk_level || "LOW"
+                        ).toLowerCase()}`}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="ai-result-header">
+                          <strong>
+                            AI: {aiPred.risk_level_vn || getRiskLabel(aiPred.risk_level)}
+                          </strong>
+                          {aiRiskPercent !== null && (
+                            <span className="ai-prob-badge">{aiRiskPercent}% rủi ro</span>
+                          )}
+                        </div>
+                        {aiPred.department && (
+                          <div className="ai-result-line">
+                            Phụ trách: <strong>{aiPred.department}</strong>
+                          </div>
+                        )}
+                        {aiPred.recommendation && (
+                          <div className="ai-result-line">{aiPred.recommendation}</div>
+                        )}
+                        {aiState?.result?.data_source && (
+                          <div className="ai-result-source">
+                            Nguồn: {aiState.result.data_source}
+                          </div>
                         )}
                       </div>
-                      {aiPred.department && (
-                        <div className="ai-result-line">
-                          Phụ trách: <strong>{aiPred.department}</strong>
-                        </div>
-                      )}
-                      {aiPred.recommendation && (
-                        <div className="ai-result-line">{aiPred.recommendation}</div>
-                      )}
-                      {aiState?.result?.data_source && (
-                        <div className="ai-result-source">
-                          Nguồn: {aiState.result.data_source}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                    )}
+                  </div>
+                );
+              })}
           </div>
         )}
       </div>
