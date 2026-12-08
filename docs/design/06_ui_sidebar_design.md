@@ -1,111 +1,156 @@
-# Thiết kế Giao diện Điều hành Sidebar NOC và Đồng bộ Dashboard Web GIS
+# Thiết kế Giao diện Điều hành Sidebar NOC v2, Đồng bộ Dashboard Web GIS và Wireframe Mở rộng
 
 ## 1. Mục tiêu và Phạm vi
 
-Tài liệu này mô tả thiết kế kỹ thuật cho phân hệ **Giao diện Điều hành Sidebar NOC (`Sidebar.jsx`, `Sidebar.css`)**, tầng **Điều phối Trạng thái Dashboard (`App.jsx`)** và **Dữ liệu Dự phòng Cụm suy giảm Tầng 3 (`mockStations.js`)** trong hệ thống **VNPT NetGuard AIOps**.
+Tài liệu này mô tả thiết kế kỹ thuật cho phân hệ **Giao diện Điều hành Sidebar NOC v2 (`Sidebar.jsx`, `Sidebar.css`)**, tầng **Điều phối Trạng thái Dashboard (`App.jsx`)** và **bộ Wireframe giao diện mở rộng Giai đoạn Tuần 7 đến Tuần 12 (`docs/design/assets/wireframes/`)** trong hệ thống **VNPT NetGuard AIOps**.
 
-Phạm vi công việc đảm bảo hiển thị xuyên suốt mô hình xử lý 3 tầng của VNPT NET trên một màn hình điều hành duy nhất:
-1. **Tầng 1 (A1 - Phát hiện suy giảm và phân nhóm điều hành)**: Hiển thị cấu trúc **1 Trạm eNodeB - 3 Cell (`11, 12, 13`)**, bộ lọc theo Tỉnh (`CTO`, `BTE`, `AGG`, `HCM`), nhóm lỗi (`A1_rule_vh` - Vận hành, `A1_rule_kt` - Kỹ thuật, `NORMAL` - Ổn định) và mức độ rủi ro (`HIGH`, `MEDIUM`, `LOW`).
-2. **Tầng 2 (A4 - Thống kê nguyên nhân gốc rễ)**: Hiển thị bảng thống kê 7 cờ A4 đồng bộ với API `GET /api/stats/a4-breakdown` của Võ Anh Thao, phân biệt rõ số Cell có cờ A4 (`a4_error_cells`) và tổng lượt vi phạm (`total_violations`), kèm hướng xử lý NOC (`Can thiệp cấu hình từ xa` hoặc `Kiểm tra hiện trường`).
-3. **Tầng 3 (Spatial GIS - Cụm khu vực suy giảm tập trung)**: Hiển thị danh sách cụm suy giảm từ PostGIS (`GET /api/spatial/clusters-geojson`), hỗ trợ bấm chọn cụm để bản đồ tự động di chuyển `flyTo` tới tâm vùng sự cố, đồng thời truyền trực tiếp danh sách cụm sang `MapContainer.jsx`.
-4. **Tích hợp Dự báo AI theo yêu cầu**: Gắn nút **Dự báo AI** trên từng thẻ Cell để gọi `predictVnptCellRisk()` (`POST /api/analytics/predict-cell`) và hiển thị xác suất rủi ro, đơn vị phụ trách và khuyến nghị vận hành ngay tại thẻ Cell.
+Phạm vi công việc đảm bảo hiển thị xuyên suốt mô hình xử lý 3 tầng của VNPT NET kết hợp hai tính năng nâng cao trọng tâm của Tuần 6:
+1. **Tầng 1 (A1 - Phát hiện suy giảm và bộ lọc đèn LED)**: Hiển thị cấu trúc **1 Trạm eNodeB - 3 Cell (`11, 12, 13`)**, bộ lọc theo Tỉnh (`CTO`, `BTE`, `AGG`, `HCM`) và 4 đèn lọc trạng thái (`Tất cả`, `Vận hành - Đỏ`, `Kỹ thuật - Vàng`, `Ổn định - Xanh`).
+2. **Tầng 2 (A4 - Thống kê nguyên nhân gốc rễ)**: Hiển thị bảng thống kê 7 cờ A4 đồng bộ với API `GET /api/stats/a4-breakdown` của Võ Anh Thao, phân biệt rõ số Cell có cờ A4 (`a4_error_cells`) và tổng lượt vi phạm (`total_violations`).
+3. **Tầng 3 (Spatial GIS - Cụm khu vực suy giảm tập trung)**: Hiển thị danh sách cụm suy giảm từ PostGIS (`GET /api/spatial/clusters-geojson`), bấm chọn cụm bản đồ tự động `flyTo` tới tâm sự cố và bàn giao trực tiếp prop `clusters` sang `MapContainer.jsx`.
+4. **Tính năng #4 - Bảng xếp hạng ưu tiên cứu hỏa P1 / P2 / P3**: Bổ sung Tab **Ưu tiên** trên Sidebar hiển thị danh sách Cell xếp hạng theo điểm ưu tiên thiệt hại thuê bao (`P1 - Đỏ`, `P2 - Cam`, `P3 - Vàng`), bấm vào Cell nào bản đồ tự động `flyTo` tới đúng tọa độ Cell đó.
+5. **Tính năng #8 - Panel chẩn đoán nguyên nhân lỗi Cell (`RRC / S1 / E-RAB / NONE`)**: Tự động hiển thị khi kỹ sư NOC chọn bất kỳ Cell nào, thể hiện đầy đủ mã chẩn đoán, phòng phụ trách, phương án (`Fix từ xa` / `Đi hiện trường`), lý do tiếng Việt, số Cell ảnh hưởng cùng trạm và cảnh báo thiếu dữ liệu đồng bộ.
 
 ### 1.1. Danh sách tệp thuộc phạm vi quản lý
 - `frontend-webgis/src/App.jsx`
 - `frontend-webgis/src/components/Sidebar.jsx`
 - `frontend-webgis/src/components/Sidebar.css`
-- `frontend-webgis/src/data/mockStations.js`
 - `docs/design/06_ui_sidebar_design.md`
+- `docs/design/assets/wireframes/wireframe_01_time_to_breach_kpi12h.png`
+- `docs/design/assets/wireframes/wireframe_02_xai_whatif.png`
+- `docs/design/assets/wireframes/wireframe_03_war_room.png`
 
-Nguyên tắc phân tách mã nguồn: Không chỉnh sửa bất kỳ tệp nào trong thư mục `frontend-webgis/src/components/Map/` do Võ Ngọc Quý phụ trách nhằm đảm bảo không phát sinh xung đột khi gộp nhánh (Merge Pull Request).
+Nguyên tắc phân tách mã nguồn: Không chỉnh sửa thư mục `frontend-webgis/src/components/Map/` (Võ Ngọc Quý) và không chỉnh sửa `frontend-webgis/src/services/api.js` (Đỗ Ngọc Lân) nhằm đảm bảo không phát sinh xung đột khi kiểm thử tích hợp End-to-End.
 
 ---
 
-## 2. Cấu trúc Phân khu Giao diện Sidebar NOC
+## 2. Cấu trúc Phân khu Giao diện Sidebar NOC v2
 
-Thanh Sidebar được thiết kế theo tông màu tối chuẩn trung tâm điều hành mạng (NOC Dark Theme, rộng `390px` trên màn hình máy tính và tự động chuyển thành khung ngang `48vh` trên màn hình dưới `960px`). Bố cục chia thành 2 vùng: vùng lọc cố định phía trên và vùng cuộn chung `.sidebar-scroll-body` phía dưới.
+Thanh Sidebar giữ thiết kế nền tối chuẩn trung tâm điều hành (NOC Dark Theme), rộng `342px` trên màn hình máy tính và tự chuyển sang khung ngang `48vh` trên màn hình dưới `960px`. Vùng điều khiển phía trên cố định; vùng hiển thị bên dưới chia thành 4 Tab độc lập kèm Panel chẩn đoán nổi ở đầu vùng cuộn khi có Cell đang chọn.
 
-| Thứ tự | Phân khu UI | Vùng bố cục | Chức năng chính |
+| Thứ tự | Thành phần UI | Vùng bố cục | Chức năng chính |
 |---|---|---|---|
-| 1 | Header thương hiệu và bộ đếm | Cố định trên | Hiển thị tên hệ thống, số Cell đang lọc trên tổng số Cell/Trạm và nhãn trạng thái nguồn dữ liệu (`API Live` hoặc `Mẫu VNPT`) |
+| 1 | Header thương hiệu & nguồn dữ liệu | Cố định trên | Hiển thị tổng số Cell đang lọc, tổng số Trạm eNodeB và nhãn trạng thái (`API Live` / `Mẫu VNPT`) |
 | 2 | Ô tìm kiếm nhanh | Cố định trên | Tìm kiếm theo `cell_name`, `node_name`, `station_name`, `station_code` hoặc mã tỉnh `province_code` |
-| 3 | Thanh lọc Tỉnh | Cố định trên | Lọc nhanh `ALL`, `CTO`, `BTE`, `AGG`, `HCM` và đồng bộ di chuyển tâm bản đồ tới tỉnh đã chọn |
-| 4 | Thanh lọc Nhóm lỗi Tầng 1 | Cố định trên | Lọc theo `ALL`, `A1_rule_vh`, `A1_rule_kt`, `NORMAL` |
-| 5 | Thanh lọc Mức độ rủi ro | Cố định trên | Lọc theo `ALL`, `HIGH`, `MEDIUM`, `LOW` |
-| 6 | Khu vực suy giảm tập trung (Tầng 3) | Vùng cuộn (có nút Thu gọn/Mở rộng) | Liệt kê các cụm suy giảm kèm mã cụm, tỉnh, số Cell lỗi tách `VH`/`KT`, bán kính vùng phủ `R (m)` và cảnh báo Handover lân cận |
-| 7 | Thống kê nguyên nhân gốc A4 (Tầng 2) | Vùng cuộn (có nút Thu gọn/Mở rộng) | Hiển thị tóm tắt `Cell có cờ A4` và `Tổng lượt vi phạm`, cùng 7 dòng cờ A4 kèm số lượng và phân luồng NOC |
-| 8 | Danh sách Trạm & 3 Cell 4G LTE | Vùng cuộn | Hiển thị từng thẻ Cell, 3 Cell con cùng trạm eNodeB, 3 chỉ số KPI chính và nút bấm **Dự báo AI** kèm hộp kết quả |
+| 3 | Thanh lọc Tỉnh | Cố định trên | Lọc nhanh `ALL`, `CTO`, `BTE`, `AGG`, `HCM`, đồng bộ di chuyển bản đồ và lọc lại bảng Ưu tiên + A4 + Cụm |
+| 4 | Thanh 4 đèn LED trạng thái | Cố định trên | Lọc theo `Tất cả`, `Vận hành (A1_rule_vh)`, `Kỹ thuật (A1_rule_kt)`, `Ổn định (NORMAL)` kèm bộ đếm |
+| 5 | Thanh chuyển 4 Tab (2x2) | Cố định trên | Chuyển nhanh giữa `Ưu tiên`, `Cell & AI`, `Cụm Tầng 3`, `Lỗi A4` |
+| 6 | Panel chẩn đoán Cell (#8) | Đầu vùng cuộn (hiện khi chọn Cell) | Hiển thị mã `RRC / S1 / E-RAB / NONE`, phòng xử lý, `Fix từ xa / Đi hiện trường`, lý do tiếng Việt, số Cell ảnh hưởng cùng trạm, mốc KPI và nút Đóng |
+| 7 | Tab Ưu tiên P1/P2/P3 (#4) | Vùng cuộn | Bộ lọc `Tất cả / P1 Đỏ / P2 Cam / P3 Vàng`, danh sách Cell xếp hạng giảm dần theo điểm ưu tiên; bấm vào bản đồ bay `flyTo` |
+| 8 | Tab Cell & AI / Cụm Tầng 3 / Lỗi A4 | Vùng cuộn | Hiển thị thẻ 1 Trạm - 3 Cell kèm nút Dự báo AI, danh sách Cụm suy giảm PostGIS và bảng 7 cờ A4 |
 
 ---
 
-## 3. Luồng Dữ liệu và Hợp đồng Props giữa App, Sidebar và MapContainer
+## 3. Luồng Thao tác, Tích hợp API và Xử lý Trạng thái Loading / Lỗi
 
-`App.jsx` đóng vai trò nguồn dữ liệu tập trung (Single Source of Truth), quản lý toàn bộ trạng thái bộ lọc, danh sách Cell, danh sách Cụm Tầng 3, số liệu thống kê A4 và tọa độ điều khiển bản đồ `mapFocus`.
+`App.jsx` quản lý tập trung toàn bộ trạng thái lọc, danh sách Cell, Cụm Tầng 3, Thống kê A4, Bảng ưu tiên P1/P2/P3 và kết quả Chẩn đoán Cell.
 
 ```mermaid
 flowchart LR
     API["services/api.js (Đỗ Ngọc Lân)"] --> APP["App.jsx (Điều phối State)"]
-    MOCK["data/mockStations.js (Dự phòng Offline)"] --> APP
-    APP -->|"stations, clusters, a4Stats, selectedCluster"| SB["Sidebar.jsx"]
-    SB -->|"onSelectCluster / onSelectStation / onProvinceChange"| APP
+    MOCK["Mock chuẩn Hợp đồng Tài liệu 04"] --> APP
+    APP -->|"priorityList, diagnosisData, diagnosisLoading, stations, clusters, a4Stats"| SB["Sidebar.jsx"]
+    SB -->|"onSelectPriorityCell / onSelectStation / onSelectCluster"| APP
     SB -->|"predictVnptCellRisk(station)"| API
-    APP -->|"stations, clusters, selectedCluster, mapFocus"| MAP["MapContainer.jsx (Võ Ngọc Quý)"]
+    APP -->|"stations, clusters, selectedStation, mapFocus"| MAP["MapContainer.jsx (Võ Ngọc Quý)"]
 ```
 
-### 3.1. Hợp đồng Props truyền từ `App.jsx` sang `Sidebar.jsx`
+### 3.1. Luồng thao tác Tab Ưu tiên P1/P2/P3 (#4)
+1. **Kích hoạt tải dữ liệu:** Khi khởi tạo Dashboard hoặc khi người vận hành đổi Tỉnh (`ALL`, `CTO`, `BTE`, `AGG`, `HCM`), `useEffect` tại `App.jsx` kích hoạt tải bảng xếp hạng ưu tiên.
+2. **API gọi tới và chuyển đổi Mock -> API:**
+   - Tự kiểm tra `typeof apiService.getPriorityRanking === "function"` (qua `import * as apiService from "./services/api"`).
+   - Khi Đỗ Ngọc Lân bàn giao `getPriorityRanking(params)` trong `services/api.js`, hệ thống gọi `GET /api/priority/ranking?province=<MA_TINH>`.
+   - Trước mốc 11/12 hoặc ở chế độ `MOCK`, hệ thống dùng `buildMockPriorityRanking()` tính điểm chuẩn theo công thức Mục 8.4 tài liệu `04` (`0.40*S_sub + 0.30*S_vip + 0.20*S_risk + 0.10*S_scope`), phân hạng `P1 >= 75` (Đỏ), `45 <= P2 < 75` (Cam), `P3 < 45` (Vàng).
+3. **Trạng thái Loading / Rỗng / Lỗi:**
+   - **Đang tải (`loading = true`):** Bảng dữ liệu chính đồng bộ song song, giữ giao diện ổn định không bị chớp trắng.
+   - **Lỗi kết nối hoặc API trả rỗng (`400 / 500 / Network Error`):** Khối `catch` trong `App.jsx` tự động chuyển về `buildMockPriorityRanking()` từ danh sách `allStations` hiện có để bảng ưu tiên không bị gián đoạn ca trực.
+   - **Không khớp bộ lọc (`filteredPriorityList.length === 0`):** Hiển thị thông báo *"Không có Cell ưu tiên khớp điều kiện lọc hiện tại."*
+4. **Tương tác chọn Cell ưu tiên:** Khi kỹ sư bấm vào 1 thẻ `P1 / P2 / P3`, `Sidebar.jsx` gọi `onSelectPriorityCell(item)` -> `App.jsx` đồng thời chọn Cell đó (`setSelectedStation`) để bật **Panel Chẩn đoán** và cập nhật `mapFocus = { center: [lat, lng], zoom: 15 }` giúp bản đồ tự bay `flyTo` tới đúng tọa độ Cell.
 
-| Tên Prop | Kiểu dữ liệu | Ý nghĩa sử dụng |
-|---|---|---|
-| `stations` | `Array<Object>` | Danh sách Cell sau khi lọc theo 4 điều kiện (Rủi ro, Tỉnh, Nhóm A1, Từ khóa) |
-| `allStations` | `Array<Object>` | Toàn bộ danh sách Cell dùng để gom đủ 3 Cell con theo cùng `node_name` |
-| `clusters` | `Array<Object>` | Danh sách Cụm suy giảm Tầng 3 đã lọc theo tỉnh đang chọn |
-| `selectedCluster` | `Object \| null` | Cụm Tầng 3 đang được người vận hành chọn để đánh dấu viền nổi bật |
-| `onSelectCluster` | `Function` | Hàm callback khi bấm vào cụm -> cập nhật `selectedCluster` và kích hoạt `mapFocus` (`flyTo`) |
-| `a4Stats` | `Object \| null` | Dữ liệu thống kê 7 cờ A4 (`a4_error_cells`, `total_violations`, `data[]`) |
-| `selectedStation` | `Object \| null` | Cell đang được chọn để đồng bộ highlight giữa Sidebar và bản đồ |
-| `onSelectStation` | `Function` | Hàm callback khi bấm thẻ Cell hoặc 1 trong 3 Cell con cùng trạm |
-
-### 3.2. Hợp đồng Props bàn giao từ `App.jsx` sang `MapContainer.jsx` (Võ Ngọc Quý)
-
-| Tên Prop | Kiểu dữ liệu | Mục đích bàn giao cho lớp bản đồ |
-|---|---|---|
-| `clusters` | `Array<Object>` | Mảng cụm đã chuẩn hóa từ `extractClusterZonesForMap()` gồm `position: [lat, lng]`, `center_lat`, `center_lng`, `radius_meters`, `degraded_cell_count`, `vh_cell_count`, `kt_cell_count`, `a4_root_causes`, `cells` |
-| `selectedCluster` | `Object \| null` | Trạng thái cụm đang chọn để bản đồ làm nổi bật vùng khoanh cụm tương ứng |
-| `onSelectCluster` | `Function` | Callback đồng bộ ngược khi người dùng bấm trực tiếp vào vùng cụm trên bản đồ |
-| `mapFocus` | `{ center, zoom, ts }` | Tọa độ tâm `[lat, lng]` và mức phóng đại `zoom: 14` giúp `MapViewportController` tự động `flyTo` ngay khi bấm cụm ở Sidebar |
+### 3.2. Luồng thao tác Panel Chẩn đoán lỗi Cell (#8)
+1. **Kích hoạt chẩn đoán:** Khi kỹ sư chọn bất kỳ Cell nào (từ Tab `Ưu tiên`, Tab `Cell & AI`, hoặc bấm trực tiếp chấm tròn Cell trên Bản đồ), `selectedStation` thay đổi và kích hoạt `useEffect` chẩn đoán trong `App.jsx`.
+2. **API gọi tới và chuyển đổi Mock -> API:**
+   - Tự kiểm tra `typeof apiService.getDiagnosis === "function"`.
+   - Khi Đỗ Ngọc Lân bàn giao `getDiagnosis(cellName)` trong `services/api.js`, hệ thống gọi `GET /api/diagnosis/:cellName`.
+   - Trước mốc 11/12 hoặc khi ở chế độ `MOCK`, hệ thống dùng `buildMockDiagnosis()` chạy đúng cây quyết định `S1 -> RRC -> E-RAB -> NONE` theo Mục 7 tài liệu `04`.
+3. **Trạng thái Loading / Lỗi và trường hợp biên (Mục 10.4 tài liệu 04):**
+   - **Đang tải (`diagnosisLoading = true`):** Panel hiển thị dòng trạng thái *"Đang chạy cây chẩn đoán nguyên nhân Cell..."* ngay dưới tiêu đề Cell.
+   - **Lỗi API (`400 / 404 / 422 / 500` hoặc mất mạng):** Khối `catch` chuyển sang dự phòng `buildMockDiagnosis()` và luôn giải phóng trạng thái `setDiagnosisLoading(false)` trong `finally` để không treo giao diện.
+   - **Thiếu dữ liệu so sánh trạm (`complete_station_data === false`):** Hiển thị hộp cảnh báo vàng *"Chưa đủ dữ liệu so sánh phạm vi ảnh hưởng (trạm chưa đủ 3 Cell cùng khung giờ)."*
+   - **Suy giảm nhưng chưa rõ nguyên nhân (`diagnosis === "NONE"` và `is_anomaly === true`):** Hiển thị nhãn *"Chưa xác định nguyên nhân"* và trạng thái *"Cần theo dõi thêm"*, không báo nhầm là mạng bình thường.
+4. **Đóng Panel:** Người vận hành bấm nút **Đóng** gọi `onClearSelectedStation()` để ẩn Panel và giải phóng không gian cuộn.
 
 ---
 
-## 4. Tích hợp Tầng Dịch vụ API và Cơ chế Dự phòng Offline
+## 4. Quy ước Màu sắc Trực quan NOC v2
 
-Mọi lời gọi API đi qua `frontend-webgis/src/services/api.js` do Đỗ Ngọc Lân bàn giao. Để giao diện luôn vận hành liên tục khi Backend cổng `5000` hoặc Docker chưa khởi động, mỗi API đều có cơ chế dự phòng tương ứng:
-
-| Nghiệp vụ | Hàm gọi từ `services/api.js` | Endpoint Backend | Cơ chế Dự phòng (Offline Fallback) |
+| Phân loại | Hạng / Mã | Mã màu quy chuẩn | Ý nghĩa vận hành |
 |---|---|---|---|
-| Danh sách Cell 1 Trạm - 3 Cell | `getVnptCellsGeoJSON()` + `extractStationCoordinates()` | `GET /api/spatial/cells-geojson` | Sử dụng mảng `mockStations` trong `data/mockStations.js` |
-| Cụm khu vực suy giảm Tầng 3 | `getDegradedClustersGeoJSON()` + `extractClusterZonesForMap()` | `GET /api/spatial/clusters-geojson` | Sử dụng mảng `mockDegradedClusters` (4 cụm tại `CTO`, `BTE`, `AGG`, `HCM`) trong `data/mockStations.js` |
-| Thống kê 7 cờ nguyên nhân gốc A4 | `getA4BreakdownStats({ province_code })` | `GET /api/stats/a4-breakdown` | Hàm `buildLocalA4Breakdown()` tại `App.jsx` tính toán từ `a4_flags` của `allStations`, giữ đủ 7 mục cố định |
-| Dự báo rủi ro AI cho từng Cell | `predictVnptCellRisk(station)` | `POST /api/analytics/predict-cell` | Hàm `buildOfflinePrediction()` tại `Sidebar.jsx` đánh giá theo ngưỡng KPI VNPT và gắn nhãn `Dự phòng cục bộ (Offline)` |
+| Bảng ưu tiên (#4) | `P1` | Đỏ (`#ef4444`) | Cứu hỏa khẩn cấp, SLA phản hồi 15 phút / xử lý 2 giờ |
+| Bảng ưu tiên (#4) | `P2` | Cam (`#f97316`) | Ưu tiên cao, SLA phản hồi 30 phút / xử lý 4 giờ |
+| Bảng ưu tiên (#4) | `P3` | Vàng (`#eab308`) | Theo dõi và tối ưu tham số, SLA xử lý 8 giờ |
+| Chẩn đoán (#8) | `S1` | Đỏ (`#ef4444`) | Nghi sự cố truyền dẫn chung cấp trạm -> Đi hiện trường |
+| Chẩn đoán (#8) | `RRC` | Cam (`#f97316`) | Nghi sự cố cục bộ hướng phát sóng / ăng-ten -> Đi hiện trường |
+| Chẩn đoán (#8) | `E-RAB` | Vàng (`#eab308`) | Lỗi rớt kênh lưu lượng -> Fix từ xa |
 
 ---
 
-## 5. Luồng Tương tác Điều hành NOC
+## 5. Thiết kế Wireframe và Luồng Thao tác Màn hình Tuần 7 trở đi
 
-1. **Chọn Tỉnh (`CTO`, `BTE`, `AGG`, `HCM`)**: Đồng thời lọc danh sách Cell, lọc danh sách Cụm Tầng 3, tải lại bảng thống kê 7 cờ A4 theo đúng mã tỉnh và di chuyển tâm bản đồ tới tỉnh đó.
-2. **Chọn Cụm suy giảm Tầng 3**: Bấm vào bất kỳ thẻ cụm nào trong mục "Khu vực suy giảm tập trung (Tầng 3)", `App.jsx` gọi `handleSelectCluster()` đặt `mapFocus = { center: [center_lat, center_lng], zoom: 14 }`, giúp bản đồ tự động bay mượt (`flyTo`) tới đúng tâm vùng suy giảm.
-3. **Chuyển nhanh giữa 3 Cell con trong cùng 1 Trạm eNodeB**: Bấm trực tiếp vào từng thẻ `CELL_NAME` (`11`, `12`, `13`) nằm trong hàng Cell cùng trạm để chọn nhanh Cell tương ứng trên bản đồ.
-4. **Bấm nút "Dự báo AI" trên thẻ Cell**: Sự kiện bấm nút gọi `event.stopPropagation()` để không kích hoạt lại di chuyển bản đồ, chuyển nút sang trạng thái `Đang dự báo AI...`, gọi `predictVnptCellRisk(station)` và hiển thị kết quả gồm mức rủi ro tiếng Việt, phần trăm nguy cơ, phòng ban xử lý (`Phòng Vận hành` / `Phòng Kỹ thuật`), khuyến nghị chi tiết và nguồn dữ liệu AI.
+### 5.1. Lý do lựa chọn thư viện biểu đồ Recharts cho giai đoạn Tuần 7–10
+Cho các biểu đồ xu hướng KPI 12 giờ (`LineChart` + đường ngưỡng cảnh báo `ReferenceLine`) và biểu đồ giải thích AI XAI (`BarChart` ngang), phân hệ Frontend lựa chọn thư viện **Recharts** vì 4 lý do kỹ thuật:
+1. **Tương thích trực tiếp với React + Vite:** Recharts xây dựng hoàn toàn theo mô hình Component khai báo bằng JSX (`<LineChart>`, `<BarChart>`, `<ReferenceLine>`, `<Tooltip>`), đồng bộ tự nhiên với React 19 đang dùng trong `frontend-webgis` mà không cần thao tác DOM thủ công.
+2. **Tự co giãn khung nhìn (`ResponsiveContainer`):** Phù hợp cho bố cục chia cột của giao diện NOC (Sidebar hẹp, Panel chi tiết hoặc Modal War-Room) mà không bị vỡ trục hay tràn chữ.
+3. **Hỗ trợ trực tiếp đường ngưỡng và vùng dự báo:** Component `<ReferenceLine>` và `<ReferenceArea>` cho phép vẽ nhanh ngưỡng cảnh báo CSSR 95% và vùng dự báo `T+1h..T+3h` trên cùng một đồ thị.
+4. **Dễ tùy biến NOC Dark Theme & nhẹ hơn D3 thuần:** Dựng đồ họa SVG sắc nét, dễ đồng bộ bảng màu tối (`#0b1220`, `#38bdf8`, `#ef4444`) và rút ngắn thời gian triển khai so với viết D3.js thủ công.
 
 ---
 
-## 6. Kiểm thử Xác nhận và Bàn giao Tích hợp
+### 5.2. Màn hình Đồng hồ Time-to-Breach và Biểu đồ KPI 12 giờ (#7 - Tuần 7)
 
-### 6.1. Các hạng mục đã kiểm thử
-- Chạy biên dịch sản phẩm `npm run build` tại `frontend-webgis/` đảm bảo 0 lỗi cú pháp và 0 lỗi import.
-- Kiểm thử chế độ **Mẫu VNPT (Offline)**: Xác nhận hiển thị đủ 4 cụm `mockDegradedClusters`, bảng thống kê 7 cờ A4 phân biệt đúng `a4_error_cells` và `total_violations`, bấm cụm bản đồ tự `flyTo`, bấm nút **Dự báo AI** trả kết quả dự phòng rõ ràng.
-- Kiểm thử chế độ **Tự động (API Live)** khi bật Backend cổng `5000`: Xác nhận đồng bộ dữ liệu thật từ `/api/spatial/cells-geojson`, `/api/spatial/clusters-geojson`, `/api/stats/a4-breakdown` và `/api/analytics/predict-cell`.
-- Rà soát sạch toàn bộ mã nguồn và tài liệu: Không chứa icon hoặc emoji, không chỉnh sửa thư mục `components/Map/`.
+![Wireframe 01 - Đồng hồ Time-to-Breach và Biểu đồ xu hướng KPI 12 giờ](assets/wireframes/wireframe_01_time_to_breach_kpi12h.png)
+
+**Luồng thao tác của kỹ sư NOC:**
+1. Từ Tab **Ưu tiên (P1/P2/P3)** hoặc trên bản đồ Web GIS, kỹ sư chọn một Cell đang có xu hướng suy giảm (ví dụ `4G-CRA032M11-CTO`).
+2. Hệ thống gọi song song `GET /api/analytics/cell-history/:cellName?hours=12` và `POST /predict/time-to-breach`.
+3. Đồng hồ **Time-to-Breach** hiển thị thời gian đếm ngược còn lại trước khi chỉ số `CSSR` hoặc `Service Drop` chạm ngưỡng sập KPI (ví dụ `01:48:00`), kèm độ tin cậy của mô hình `LSTM`.
+4. Biểu đồ đường KPI 12 giờ (vẽ bằng `Recharts LineChart`) biểu diễn dữ liệu lịch sử (`T-11h` đến `T0`) bằng nét liền xanh dương, vùng dự báo (`T+1h` đến `T+3h`) bằng nét đứt đỏ và đường ngưỡng cảnh báo ngang `95%` (`ReferenceLine`).
+5. Từ màn hình này, kỹ sư có thể chuyển ngay sang phân tích **XAI Giải thích AI** hoặc bấm **Tạo Phiếu điều phối SLA P1**.
+
+---
+
+### 5.3. Màn hình Biểu đồ Giải thích AI (XAI) và Giả lập What-If (#2b, #3 - Tuần 10)
+
+![Wireframe 02 - Biểu đồ XAI giải thích AI và Giả lập What-If lưu lượng](assets/wireframes/wireframe_02_xai_whatif.png)
+
+**Luồng thao tác của kỹ sư NOC:**
+1. Khi bấm **Mở panel XAI Giải thích AI** trên thẻ Cell hoặc màn hình Time-to-Breach, khung bên trái vẽ biểu đồ cột ngang (`Recharts BarChart layout="vertical"`) biểu diễn tỷ lệ phần trăm đóng góp (SHAP) của từng nhóm chỉ số (`CSSR`, `Service Drop`, `CQI Bad Ratio`, `Handover Fail`, `Traffic Surge`) vào quyết định cảnh báo.
+2. Dưới biểu đồ có hộp tóm tắt 3 gạch đầu dòng bằng tiếng Việt giúp kỹ sư hiểu ngay nguyên nhân chính mà không cần đọc log mô hình.
+3. Ở khung bên phải (**Giả lập What-If**), kỹ sư chọn kịch bản tăng đột biến lưu lượng (`x1.5 Cao điểm`, `x3.0 Lễ Tết`, `x5.0 Sự kiện lớn`).
+4. Bảng so sánh cập nhật tức thì sự thay đổi của `Traffic (GB/giờ)`, `User DL Throughput` và `Xác suất rủi ro AI`, đồng thời cảnh báo các Cell lân cận có nguy cơ tràn tải Domino và gợi ý chuyển sang **Phòng Tác Chiến War-Room**.
+
+---
+
+### 5.4. Màn hình Phòng Tác Chiến Digital Twin War-Room và SON San tải (#10, #9, #11 - Tuần 11-12)
+
+![Wireframe 03 - Phòng tác chiến Digital Twin War-Room và SON San tải](assets/wireframes/wireframe_03_war_room.png)
+
+**Luồng thao tác của kỹ sư NOC:**
+1. **Cột 1 (Điều khiển giả lập và điều phối):** Kỹ sư chọn trạm mục tiêu để giả lập sự cố đứt trạm trong bán kính quét Domino (`3.000m`), xem danh sách trạm hàng xóm còn dư dung lượng và bấm nút **Áp dụng AI SON San tải**; bên dưới hiển thị mã phiếu sự cố (`INC-...`), trạng thái gửi Telegram và tọa độ dẫn đường GPS.
+2. **Cột 2 (Sa bàn Web GIS và So sánh SON Trước vs Sau):** Bản đồ hiển thị vòng ảnh hưởng Domino quanh trạm sự cố và mũi tên hướng san tải sang trạm hàng xóm rảnh tải; bảng phía dưới đặt cạnh nhau hai thẻ **TRƯỚC KHI SAN TẢI** (đỏ) và **SAU KHI ÁP DỤNG SON** (xanh lá) để đối chiếu trực quan mức phục hồi `CSSR`, `Service Drop` và số thuê bao được khôi phục.
+3. **Cột 3 (Đồng hồ SLA và Hậu kiểm tự động 2 giờ):** Theo dõi thời gian phản hồi, đếm ngược thời hạn xử lý theo hạng `P1/P2/P3` và tự động hậu kiểm KPI tại mốc `T+1h`, `T+2h` để chốt trạng thái `RESOLVED` (Đóng cảnh báo) hoặc `REOPENED` (Mở lại nếu KPI tái suy giảm).
+
+---
+
+## 6. Kiểm thử Xác nhận và Bàn giao End-to-End
+
+### 6.1. Tiêu chí kiểm thử
+- Chạy `npm run lint` tại `frontend-webgis/`: 0 lỗi ESLint (đảm bảo không vi phạm `react-hooks/set-state-in-effect` và `no-unused-vars`).
+- Chạy `npm run build` tại `frontend-webgis/`: 0 lỗi biên dịch sản phẩm.
+- Kiểm thử tương tác thực tế trên trình duyệt:
+  - Tab **Ưu tiên** hiển thị đủ 3 hạng màu `P1 (Đỏ)`, `P2 (Cam)`, `P3 (Vàng)`, lọc theo hạng hoạt động chính xác, bấm Cell bản đồ tự bay `flyTo`.
+  - Chọn bất kỳ Cell nào trên Tab Ưu tiên, Tab Cell & AI hoặc trên Bản đồ đều bật **Panel chẩn đoán** đúng định dạng tài liệu `04` (bao gồm kiểm tra `complete_station_data === false` và `diagnosis === "NONE"` khi `is_anomaly === true`).
+- Kiểm tra toàn bộ tài liệu và 3 ảnh wireframe PNG trong `docs/design/assets/wireframes/`: 0 icon/emoji.
 
 ### 6.2. Bàn giao cho bước tiếp theo
-- **Võ Ngọc Quý (Web GIS Engineer)**: Tiếp nhận trực tiếp các prop `clusters`, `selectedCluster`, `onSelectCluster` đã được truyền sẵn từ `App.jsx` vào `MapContainer.jsx` để hiển thị vòng tròn khoanh vùng Cụm suy giảm Tầng 3 trên bản đồ Leaflet.
-- **Nguyễn Ngọc Duy (Tech Lead)**: Kiểm duyệt Pull Request từ nhánh `feature/truong-noc-cluster-predict` để gộp vào nhánh `main`.
+- Mở Pull Request từ nhánh `feature/truong-priority-diagnosis-ui` sang `main` để **Nguyễn Ngọc Duy** kiểm thử End-to-End ngày 12/12 và đồng bộ khi **Đỗ Ngọc Lân** bàn giao `getPriorityRanking()`, `getDiagnosis()` trong `services/api.js`.
