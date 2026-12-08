@@ -9,6 +9,7 @@
 """API dự báo nguy cơ suy giảm chất lượng mạng. Chạy: python app.py."""
 
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 import joblib
@@ -23,6 +24,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from time_to_breach import estimate_time_to_breach
 
 
 # ==============================================================================
@@ -388,6 +390,23 @@ class VnptCellInput(BaseModel):
     history_12h: list[dict] = Field(default_factory=list)
 
 
+class TimeToBreachHistoryPoint(BaseModel):
+    sta_datetime: datetime
+    cssr: float = Field(ge=0, le=100, allow_inf_nan=False)
+    service_drop_all: float = Field(
+        ge=0,
+        le=100,
+        allow_inf_nan=False,
+    )
+
+
+class TimeToBreachInput(BaseModel):
+    traffic_gb: float = Field(ge=0, allow_inf_nan=False)
+    history_12h: list[TimeToBreachHistoryPoint] = Field(
+        default_factory=list
+    )
+
+
 def _evaluate_vnpt_a1_rules(kpi: VnptCellInput) -> tuple[bool, str, list[dict]]:
     """Kiểm tra 5 điều kiện bất thường Tầng 1 (A1) để phân nhóm Vận hành / Kỹ thuật."""
     t = kpi.traffic_gb
@@ -481,6 +500,27 @@ def predict_vnpt_cell(kpi: VnptCellInput):
         "a4_lstm_probability": round(a4_prob, 4),
         "triggered_anomalies": triggered_anomalies,
         "model_used": "XGBoost_A1 + LSTM_A4",
+    }
+
+
+# ==============================================================================
+# POST /predict/time-to-breach
+# Ước lượng thời gian KPI chạm ngưỡng từ dữ liệu 12 giờ gần nhất.
+# ==============================================================================
+
+@app.post("/predict/time-to-breach")
+def predict_time_to_breach(data: TimeToBreachInput):
+    result = estimate_time_to_breach(
+        history=[
+            point.model_dump()
+            for point in data.history_12h
+        ],
+        traffic_gb=data.traffic_gb,
+    )
+
+    return {
+        "status": "success",
+        **result,
     }
 
 
