@@ -494,6 +494,101 @@ async function runTests() {
             'GET /api/diagnosis/:cellName chan doan dung loi E-RAB khi ty le rot ket noi cao'
         );
 
+        // ======================================================================
+        // KIỂM THỬ MODULE QUẠT PHỦ SÓNG 3 CÁNH ĐỊNH HƯỚNG (TÍNH NĂNG #6 - SECTORS)
+        // Phụ trách: Đỗ Ngọc Lân (Full-stack API Không gian - PostGIS)
+        // ======================================================================
+
+        // Test 23: Lấy toàn bộ GeoJSON đa giác quạt phủ sóng 33 Cell (bán kính 500m)
+        const res23 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/sectors',
+            method: 'GET'
+        });
+        const sectorFeatures = res23.body?.data?.features || [];
+        const firstSector = sectorFeatures[0];
+        const firstRing = firstSector?.geometry?.coordinates?.[0] || [];
+        const isClosedPolygon =
+            firstSector?.geometry?.type === 'Polygon' &&
+            firstRing.length >= 14 &&
+            firstRing[0][0] === firstRing[firstRing.length - 1][0] &&
+            firstRing[0][1] === firstRing[firstRing.length - 1][1];
+        const hasRequiredSectorProps =
+            firstSector?.properties &&
+            typeof firstSector.properties.cell_name === 'string' &&
+            typeof firstSector.properties.azimuth_deg === 'number' &&
+            typeof firstSector.properties.a1_rule_group === 'string' &&
+            typeof firstSector.properties.cqi_bad_ratio === 'number' &&
+            typeof firstSector.properties.coverage_issue === 'string';
+
+        assert(
+            res23.statusCode === 200 &&
+            res23.body.status === 'success' &&
+            res23.body.data?.type === 'FeatureCollection' &&
+            sectorFeatures.length === 33 &&
+            res23.body.sector_params?.radius_meters === 500 &&
+            isClosedPolygon &&
+            hasRequiredSectorProps,
+            'GET /api/spatial/sectors tra ve FeatureCollection 33 da giac Polygon khep kin va du 5 thuoc tinh bat buoc'
+        );
+
+        // Test 24: Lọc quạt phủ sóng theo tỉnh Cần Thơ (?province=CTO)
+        const res24 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/sectors?province=CTO',
+            method: 'GET'
+        });
+        const ctoSectors = res24.body?.data?.features || [];
+        assert(
+            res24.statusCode === 200 &&
+            res24.body.status === 'success' &&
+            ctoSectors.length === 9 &&
+            ctoSectors.every((f) => f.properties.province_code === 'CTO') &&
+            ctoSectors.some((f) => f.properties.coverage_issue === 'COVERAGE_HOLE'),
+            'GET /api/spatial/sectors?province=CTO loc dung 9 Cell Can Tho kem nhan COVERAGE_HOLE'
+        );
+
+        // Test 25: Lọc quạt phủ sóng kết hợp tỉnh Bến Tre và nhãn nghẽn tải CONGESTION
+        const res25 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/sectors?province=BTE&coverage_issue=CONGESTION',
+            method: 'GET'
+        });
+        const bteCongestion = res25.body?.data?.features || [];
+        assert(
+            res25.statusCode === 200 &&
+            res25.body.status === 'success' &&
+            bteCongestion.length === 3 &&
+            bteCongestion.every(
+                (f) => f.properties.province_code === 'BTE' && f.properties.coverage_issue === 'CONGESTION'
+            ),
+            'GET /api/spatial/sectors?province=BTE&coverage_issue=CONGESTION loc dung 3 Cell nghen tai Ben Tre'
+        );
+
+        // Test 26: Bắt lỗi HTTP 400 khi tham số radius <= 0 hoặc coverage_issue không hợp lệ
+        const res26a = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/sectors?radius=-100',
+            method: 'GET'
+        });
+        const res26b = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/sectors?coverage_issue=UNKNOWN_TYPE',
+            method: 'GET'
+        });
+        assert(
+            res26a.statusCode === 400 &&
+            res26a.body.status === 'error' &&
+            res26b.statusCode === 400 &&
+            res26b.body.status === 'error',
+            'GET /api/spatial/sectors bat loi 400 khi radius <= 0 hoac coverage_issue khong hop le'
+        );
+
     } catch (err) {
         console.error('[LOI TRONG QUA TRINH TEST]:', err.message);
     } finally {

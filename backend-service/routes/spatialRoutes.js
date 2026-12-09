@@ -61,4 +61,18 @@ router.get('/vnpt-cells', spatialController.getVnptCellsGeoJSON);
  */
 router.get('/nearby-cells', spatialController.getNearbyCells);
 
+/**
+ * ------------------------------------------------------------------------------
+ * 5. TUYẾN ĐƯỜNG (TÍNH NĂNG #6): QUẠT PHỦ SÓNG 3 CÁNH ĐỊNH HƯỚNG (SECTOR POLYGON)
+ * ------------------------------------------------------------------------------
+ * Endpoints:
+ * - GET /api/spatial/sectors
+ * - GET /api/spatial/sectors-geojson
+ * Tham số query (tùy chọn): ?province=CTO&radius=500&coverage_issue=COVERAGE_HOLE&a1_rule_group=A1_rule_vh
+ * Mô tả: Dùng PostGIS ST_Project + ST_MakePolygon dựng đa giác GeoJSON hình quạt
+ *        từ tọa độ trạm, azimuth_deg, beamwidth_deg và bán kính 500 m.
+ */
+router.get('/sectors', spatialController.getSectorsGeoJSON);
+router.get('/sectors-geojson', spatialController.getSectorsGeoJSON);
+
 module.exports = router;
