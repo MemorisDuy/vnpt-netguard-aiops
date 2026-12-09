@@ -13,6 +13,59 @@ const VALID_RISK_LEVELS = ['LOW', 'MEDIUM', 'HIGH'];
 // Danh sách các nhóm quy tắc Tầng 1 (A1 Rule Group) chuẩn VNPT NET
 const VALID_A1_GROUPS = ['A1_RULE_VH', 'A1_RULE_KT', 'NORMAL', 'INSUFFICIENT_DATA'];
 
+// Danh sách phân loại vấn đề vùng phủ sóng v2 (tính năng #6 - CQI / Coverage)
+const VALID_COVERAGE_ISSUES = ['COVERAGE_HOLE', 'CONGESTION', 'NONE'];
+
+// Tham số hình học mặc định của quạt phủ sóng định hướng 3 cánh (Sector Polygon)
+const DEFAULT_SECTOR_RADIUS_METERS = 500;
+const DEFAULT_SECTOR_BEAMWIDTH_DEG = 65;
+const SECTOR_ARC_STEPS = 12;
+
+// Bảng ánh xạ hiển thị cho phân loại vùng phủ sóng (Lõm sóng vật lý vs Nghẽn tải)
+const COVERAGE_ISSUE_METADATA = {
+    COVERAGE_HOLE: { label_vn: 'Lõm sóng vật lý', color: '#7c3aed' },
+    CONGESTION: { label_vn: 'Nghẽn tải lưu lượng', color: '#f59e0b' },
+    NONE: { label_vn: 'Phủ sóng ổn định', color: '#22c55e' }
+};
+
+// Bộ dữ liệu dự phòng 33 Cell v2 đồng bộ 100% với database/init.sql (azimuth, beamwidth, CQI)
+// Phục vụ chế độ dự phòng khi môi trường kiểm thử chưa khởi động Docker PostgreSQL/PostGIS
+const FALLBACK_SECTOR_CELLS = [
+    { id: 1, node_name: '4G-CRA032M-CTO', cell_name: '4G-CRA032M11-CTO', enodeb_id: 620251, cell_id: 11, province: 'CAN THO', province_code: 'CTO', latitude: 10.0341, longitude: 105.7875, azimuth_deg: 0, beamwidth_deg: 65, cqi_avg: 8.15, cqi_bad_ratio: 24.5, coverage_issue: 'NONE', cssr: 91.2, service_drop_all: 6.4, traffic_gb: 6.2, traffic_percent_hour: 85.0, user_dl_avg_thput: 28.5, user_dl_avg_thput_percent_hour: 72.0, a1_rule_group: 'A1_rule_vh', a4_flags: ['A4_rrcfailure', 'A4_erabrelabnormal'], is_anomaly: true },
+    { id: 2, node_name: '4G-CRA032M-CTO', cell_name: '4G-CRA032M12-CTO', enodeb_id: 620251, cell_id: 12, province: 'CAN THO', province_code: 'CTO', latitude: 10.0365, longitude: 105.7892, azimuth_deg: 120, beamwidth_deg: 65, cqi_avg: 4.2, cqi_bad_ratio: 76.0, coverage_issue: 'COVERAGE_HOLE', cssr: 92.8, service_drop_all: 5.8, traffic_gb: 5.5, traffic_percent_hour: 8.5, user_dl_avg_thput: 24.0, user_dl_avg_thput_percent_hour: 65.0, a1_rule_group: 'A1_rule_vh', a4_flags: ['A4_s1signallingfailure', 'A4_erabfailure'], is_anomaly: true },
+    { id: 3, node_name: '4G-CRA032M-CTO', cell_name: '4G-CRA032M13-CTO', enodeb_id: 620251, cell_id: 13, province: 'CAN THO', province_code: 'CTO', latitude: 10.0318, longitude: 105.7848, azimuth_deg: 240, beamwidth_deg: 65, cqi_avg: 12.6, cqi_bad_ratio: 0.5, coverage_issue: 'NONE', cssr: 99.4, service_drop_all: 0.4, traffic_gb: 4.8, traffic_percent_hour: 104.0, user_dl_avg_thput: 48.0, user_dl_avg_thput_percent_hour: 102.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 4, node_name: '4G-CTH013M-BTE', cell_name: '4G-CTH013M11-BTE', enodeb_id: 650052, cell_id: 11, province: 'BEN TRE', province_code: 'BTE', latitude: 10.2433, longitude: 106.3755, azimuth_deg: 0, beamwidth_deg: 65, cqi_avg: 10.8, cqi_bad_ratio: 12.5, coverage_issue: 'CONGESTION', cssr: 98.1, service_drop_all: 1.2, traffic_gb: 4.2, traffic_percent_hour: 510.0, user_dl_avg_thput: 18.0, user_dl_avg_thput_percent_hour: 42.0, a1_rule_group: 'A1_rule_kt', a4_flags: ['A4_rrcincrease'], is_anomaly: true },
+    { id: 5, node_name: '4G-CTH013M-BTE', cell_name: '4G-CTH013M12-BTE', enodeb_id: 650052, cell_id: 12, province: 'BEN TRE', province_code: 'BTE', latitude: 10.245, longitude: 106.378, azimuth_deg: 120, beamwidth_deg: 65, cqi_avg: 10.2, cqi_bad_ratio: 15.0, coverage_issue: 'CONGESTION', cssr: 97.6, service_drop_all: 1.8, traffic_gb: 11.4, traffic_percent_hour: 135.0, user_dl_avg_thput: 9.5, user_dl_avg_thput_percent_hour: 24.0, a1_rule_group: 'A1_rule_kt', a4_flags: ['A4_hoprepfailure', 'A4_hoexefailure'], is_anomaly: true },
+    { id: 6, node_name: '4G-CTH013M-BTE', cell_name: '4G-CTH013M13-BTE', enodeb_id: 650052, cell_id: 13, province: 'BEN TRE', province_code: 'BTE', latitude: 10.241, longitude: 106.372, azimuth_deg: 240, beamwidth_deg: 65, cqi_avg: 12.75, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.6, service_drop_all: 0.3, traffic_gb: 3.9, traffic_percent_hour: 98.5, user_dl_avg_thput: 52.0, user_dl_avg_thput_percent_hour: 105.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 7, node_name: '4G-CPH070M-AGG', cell_name: '4G-CPH070M11-AGG', enodeb_id: 630724, cell_id: 11, province: 'AN GIANG', province_code: 'AGG', latitude: 10.3864, longitude: 105.4352, azimuth_deg: 0, beamwidth_deg: 65, cqi_avg: 7.85, cqi_bad_ratio: 27.0, coverage_issue: 'NONE', cssr: 88.5, service_drop_all: 8.2, traffic_gb: 2.4, traffic_percent_hour: 92.0, user_dl_avg_thput: 21.0, user_dl_avg_thput_percent_hour: 60.0, a1_rule_group: 'A1_rule_vh', a4_flags: ['A4_erabrelabnormal'], is_anomaly: true },
+    { id: 8, node_name: '4G-CPH070M-AGG', cell_name: '4G-CPH070M12-AGG', enodeb_id: 630724, cell_id: 12, province: 'AN GIANG', province_code: 'AGG', latitude: 10.388, longitude: 105.4375, azimuth_deg: 120, beamwidth_deg: 65, cqi_avg: 12.45, cqi_bad_ratio: 1.0, coverage_issue: 'NONE', cssr: 99.2, service_drop_all: 0.6, traffic_gb: 3.1, traffic_percent_hour: 101.0, user_dl_avg_thput: 46.5, user_dl_avg_thput_percent_hour: 99.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 9, node_name: '4G-CPH070M-AGG', cell_name: '4G-CPH070M13-AGG', enodeb_id: 630724, cell_id: 13, province: 'AN GIANG', province_code: 'AGG', latitude: 10.3845, longitude: 105.4328, azimuth_deg: 240, beamwidth_deg: 65, cqi_avg: 12.5, cqi_bad_ratio: 0.8, coverage_issue: 'NONE', cssr: 99.5, service_drop_all: 0.5, traffic_gb: 2.8, traffic_percent_hour: 97.0, user_dl_avg_thput: 44.0, user_dl_avg_thput_percent_hour: 96.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 10, node_name: 'SIM-01', cell_name: 'SIM-01-11-SMA', enodeb_id: 910000, cell_id: 11, province: 'CAN THO', province_code: 'CTO', latitude: 10.045, longitude: 105.746, azimuth_deg: 0, beamwidth_deg: 65, cqi_avg: 3.53, cqi_bad_ratio: 88.0, coverage_issue: 'COVERAGE_HOLE', cssr: 90.8, service_drop_all: 6.7, traffic_gb: 5.8, traffic_percent_hour: 95.0, user_dl_avg_thput: 25.4, user_dl_avg_thput_percent_hour: 68.0, a1_rule_group: 'A1_rule_vh', a4_flags: ['A4_rrcfailure', 'A4_erabrelabnormal'], is_anomaly: true },
+    { id: 11, node_name: 'SIM-01', cell_name: 'SIM-01-12-SMA', enodeb_id: 910000, cell_id: 12, province: 'CAN THO', province_code: 'CTO', latitude: 10.045, longitude: 105.746, azimuth_deg: 120, beamwidth_deg: 65, cqi_avg: 4.45, cqi_bad_ratio: 72.0, coverage_issue: 'COVERAGE_HOLE', cssr: 93.2, service_drop_all: 5.4, traffic_gb: 4.9, traffic_percent_hour: 8.1, user_dl_avg_thput: 18.2, user_dl_avg_thput_percent_hour: 45.0, a1_rule_group: 'A1_rule_vh', a4_flags: ['A4_s1signallingfailure', 'A4_erabfailure'], is_anomaly: true },
+    { id: 12, node_name: 'SIM-01', cell_name: 'SIM-01-13-SMA', enodeb_id: 910000, cell_id: 13, province: 'CAN THO', province_code: 'CTO', latitude: 10.045, longitude: 105.746, azimuth_deg: 240, beamwidth_deg: 65, cqi_avg: 12.73, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.4, service_drop_all: 0.4, traffic_gb: 3.6, traffic_percent_hour: 102.0, user_dl_avg_thput: 46.5, user_dl_avg_thput_percent_hour: 101.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 13, node_name: 'SIM-02', cell_name: 'SIM-02-11-CTO', enodeb_id: 910001, cell_id: 11, province: 'CAN THO', province_code: 'CTO', latitude: 10.053, longitude: 105.75, azimuth_deg: 47, beamwidth_deg: 65, cqi_avg: 8.32, cqi_bad_ratio: 22.0, coverage_issue: 'NONE', cssr: 92.1, service_drop_all: 5.9, traffic_gb: 6.1, traffic_percent_hour: 90.0, user_dl_avg_thput: 22.8, user_dl_avg_thput_percent_hour: 61.0, a1_rule_group: 'A1_rule_vh', a4_flags: ['A4_rrcfailure'], is_anomaly: true },
+    { id: 14, node_name: 'SIM-02', cell_name: 'SIM-02-12-CTO', enodeb_id: 910001, cell_id: 12, province: 'CAN THO', province_code: 'CTO', latitude: 10.053, longitude: 105.75, azimuth_deg: 167, beamwidth_deg: 65, cqi_avg: 12.36, cqi_bad_ratio: 8.0, coverage_issue: 'CONGESTION', cssr: 98.0, service_drop_all: 1.3, traffic_gb: 4.4, traffic_percent_hour: 480.0, user_dl_avg_thput: 16.5, user_dl_avg_thput_percent_hour: 38.0, a1_rule_group: 'A1_rule_kt', a4_flags: ['A4_rrcincrease'], is_anomaly: true },
+    { id: 15, node_name: 'SIM-02', cell_name: 'SIM-02-13-CTO', enodeb_id: 910001, cell_id: 13, province: 'CAN THO', province_code: 'CTO', latitude: 10.053, longitude: 105.75, azimuth_deg: 287, beamwidth_deg: 65, cqi_avg: 12.54, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.6, service_drop_all: 0.3, traffic_gb: 3.8, traffic_percent_hour: 99.5, user_dl_avg_thput: 49.0, user_dl_avg_thput_percent_hour: 103.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 16, node_name: 'SIM-03', cell_name: 'SIM-03-11-SMB', enodeb_id: 910002, cell_id: 11, province: 'BEN TRE', province_code: 'BTE', latitude: 10.241, longitude: 106.375, azimuth_deg: 94, beamwidth_deg: 65, cqi_avg: 3.81, cqi_bad_ratio: 88.0, coverage_issue: 'COVERAGE_HOLE', cssr: 91.5, service_drop_all: 6.2, traffic_gb: 4.7, traffic_percent_hour: 94.0, user_dl_avg_thput: 26.0, user_dl_avg_thput_percent_hour: 70.0, a1_rule_group: 'A1_rule_vh', a4_flags: ['A4_erabrelabnormal'], is_anomaly: true },
+    { id: 17, node_name: 'SIM-03', cell_name: 'SIM-03-12-SMB', enodeb_id: 910002, cell_id: 12, province: 'BEN TRE', province_code: 'BTE', latitude: 10.241, longitude: 106.375, azimuth_deg: 214, beamwidth_deg: 65, cqi_avg: 12.68, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.1, service_drop_all: 0.5, traffic_gb: 5.1, traffic_percent_hour: 105.0, user_dl_avg_thput: 44.0, user_dl_avg_thput_percent_hour: 98.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 18, node_name: 'SIM-03', cell_name: 'SIM-03-13-SMB', enodeb_id: 910002, cell_id: 13, province: 'BEN TRE', province_code: 'BTE', latitude: 10.241, longitude: 106.375, azimuth_deg: 334, beamwidth_deg: 65, cqi_avg: 12.68, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.5, service_drop_all: 0.4, traffic_gb: 3.2, traffic_percent_hour: 97.0, user_dl_avg_thput: 47.0, user_dl_avg_thput_percent_hour: 100.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 19, node_name: 'SIM-04', cell_name: 'SIM-04-11-BTE', enodeb_id: 910003, cell_id: 11, province: 'BEN TRE', province_code: 'BTE', latitude: 10.247, longitude: 106.382, azimuth_deg: 141, beamwidth_deg: 65, cqi_avg: 11.4, cqi_bad_ratio: 11.0, coverage_issue: 'CONGESTION', cssr: 98.2, service_drop_all: 1.1, traffic_gb: 4.8, traffic_percent_hour: 490.0, user_dl_avg_thput: 14.2, user_dl_avg_thput_percent_hour: 27.0, a1_rule_group: 'A1_rule_kt', a4_flags: ['A4_hoprepfailure'], is_anomaly: true },
+    { id: 20, node_name: 'SIM-04', cell_name: 'SIM-04-12-BTE', enodeb_id: 910003, cell_id: 12, province: 'BEN TRE', province_code: 'BTE', latitude: 10.247, longitude: 106.382, azimuth_deg: 261, beamwidth_deg: 65, cqi_avg: 12.74, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.3, service_drop_all: 0.5, traffic_gb: 4.0, traffic_percent_hour: 100.0, user_dl_avg_thput: 45.2, user_dl_avg_thput_percent_hour: 99.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 21, node_name: 'SIM-04', cell_name: 'SIM-04-13-BTE', enodeb_id: 910003, cell_id: 13, province: 'BEN TRE', province_code: 'BTE', latitude: 10.247, longitude: 106.382, azimuth_deg: 21, beamwidth_deg: 65, cqi_avg: 12.37, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.7, service_drop_all: 0.2, traffic_gb: 2.9, traffic_percent_hour: 96.5, user_dl_avg_thput: 50.1, user_dl_avg_thput_percent_hour: 104.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 22, node_name: 'SIM-05', cell_name: 'SIM-05-11-AGG', enodeb_id: 910004, cell_id: 11, province: 'AN GIANG', province_code: 'AGG', latitude: 10.38, longitude: 105.435, azimuth_deg: 188, beamwidth_deg: 65, cqi_avg: 7.9, cqi_bad_ratio: 26.0, coverage_issue: 'NONE', cssr: 89.4, service_drop_all: 7.8, traffic_gb: 3.5, traffic_percent_hour: 88.0, user_dl_avg_thput: 20.5, user_dl_avg_thput_percent_hour: 58.0, a1_rule_group: 'A1_rule_vh', a4_flags: ['A4_s1signallingfailure', 'A4_erabrelabnormal'], is_anomaly: true },
+    { id: 23, node_name: 'SIM-05', cell_name: 'SIM-05-12-AGG', enodeb_id: 910004, cell_id: 12, province: 'AN GIANG', province_code: 'AGG', latitude: 10.38, longitude: 105.435, azimuth_deg: 308, beamwidth_deg: 65, cqi_avg: 12.58, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.0, service_drop_all: 0.7, traffic_gb: 3.8, traffic_percent_hour: 102.0, user_dl_avg_thput: 43.0, user_dl_avg_thput_percent_hour: 97.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 24, node_name: 'SIM-05', cell_name: 'SIM-05-13-AGG', enodeb_id: 910004, cell_id: 13, province: 'AN GIANG', province_code: 'AGG', latitude: 10.38, longitude: 105.435, azimuth_deg: 68, beamwidth_deg: 65, cqi_avg: 12.64, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.4, service_drop_all: 0.4, traffic_gb: 2.7, traffic_percent_hour: 98.0, user_dl_avg_thput: 46.8, user_dl_avg_thput_percent_hour: 101.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 25, node_name: 'SIM-06', cell_name: 'SIM-06-11-AGG', enodeb_id: 910005, cell_id: 11, province: 'AN GIANG', province_code: 'AGG', latitude: 10.386, longitude: 105.442, azimuth_deg: 235, beamwidth_deg: 65, cqi_avg: 12.53, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.2, service_drop_all: 0.5, traffic_gb: 4.1, traffic_percent_hour: 103.0, user_dl_avg_thput: 48.0, user_dl_avg_thput_percent_hour: 102.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 26, node_name: 'SIM-06', cell_name: 'SIM-06-12-AGG', enodeb_id: 910005, cell_id: 12, province: 'AN GIANG', province_code: 'AGG', latitude: 10.386, longitude: 105.442, azimuth_deg: 355, beamwidth_deg: 65, cqi_avg: 11.1, cqi_bad_ratio: 13.5, coverage_issue: 'CONGESTION', cssr: 97.9, service_drop_all: 1.4, traffic_gb: 6.3, traffic_percent_hour: 140.0, user_dl_avg_thput: 12.8, user_dl_avg_thput_percent_hour: 25.0, a1_rule_group: 'A1_rule_kt', a4_flags: ['A4_hoexefailure'], is_anomaly: true },
+    { id: 27, node_name: 'SIM-06', cell_name: 'SIM-06-13-AGG', enodeb_id: 910005, cell_id: 13, province: 'AN GIANG', province_code: 'AGG', latitude: 10.386, longitude: 105.442, azimuth_deg: 115, beamwidth_deg: 65, cqi_avg: 12.8, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.6, service_drop_all: 0.3, traffic_gb: 3.0, traffic_percent_hour: 99.0, user_dl_avg_thput: 47.5, user_dl_avg_thput_percent_hour: 100.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 28, node_name: 'SIM-07', cell_name: 'SIM-07-11-HCM', enodeb_id: 910006, cell_id: 11, province: 'TP. HO CHI MINH', province_code: 'HCM', latitude: 10.776, longitude: 106.7, azimuth_deg: 282, beamwidth_deg: 65, cqi_avg: 8.05, cqi_bad_ratio: 25.0, coverage_issue: 'NONE', cssr: 90.2, service_drop_all: 7.1, traffic_gb: 8.4, traffic_percent_hour: 86.0, user_dl_avg_thput: 23.0, user_dl_avg_thput_percent_hour: 62.0, a1_rule_group: 'A1_rule_vh', a4_flags: ['A4_rrcfailure', 'A4_s1signallingfailure'], is_anomaly: true },
+    { id: 29, node_name: 'SIM-07', cell_name: 'SIM-07-12-HCM', enodeb_id: 910006, cell_id: 12, province: 'TP. HO CHI MINH', province_code: 'HCM', latitude: 10.776, longitude: 106.7, azimuth_deg: 42, beamwidth_deg: 65, cqi_avg: 10.9, cqi_bad_ratio: 14.0, coverage_issue: 'CONGESTION', cssr: 97.4, service_drop_all: 1.9, traffic_gb: 9.2, traffic_percent_hour: 510.0, user_dl_avg_thput: 15.0, user_dl_avg_thput_percent_hour: 28.0, a1_rule_group: 'A1_rule_kt', a4_flags: ['A4_rrcincrease', 'A4_hoprepfailure'], is_anomaly: true },
+    { id: 30, node_name: 'SIM-07', cell_name: 'SIM-07-13-HCM', enodeb_id: 910006, cell_id: 13, province: 'TP. HO CHI MINH', province_code: 'HCM', latitude: 10.776, longitude: 106.7, azimuth_deg: 162, beamwidth_deg: 65, cqi_avg: 12.76, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.5, service_drop_all: 0.4, traffic_gb: 6.8, traffic_percent_hour: 104.0, user_dl_avg_thput: 51.0, user_dl_avg_thput_percent_hour: 105.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 31, node_name: 'SIM-08', cell_name: 'SIM-08-11-HCM', enodeb_id: 910007, cell_id: 11, province: 'TP. HO CHI MINH', province_code: 'HCM', latitude: 10.782, longitude: 106.707, azimuth_deg: 329, beamwidth_deg: 65, cqi_avg: 12.55, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.3, service_drop_all: 0.5, traffic_gb: 7.1, traffic_percent_hour: 101.5, user_dl_avg_thput: 49.5, user_dl_avg_thput_percent_hour: 103.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 32, node_name: 'SIM-08', cell_name: 'SIM-08-12-HCM', enodeb_id: 910007, cell_id: 12, province: 'TP. HO CHI MINH', province_code: 'HCM', latitude: 10.782, longitude: 106.707, azimuth_deg: 89, beamwidth_deg: 65, cqi_avg: 12.39, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.1, service_drop_all: 0.6, traffic_gb: 6.5, traffic_percent_hour: 99.0, user_dl_avg_thput: 47.2, user_dl_avg_thput_percent_hour: 99.5, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false },
+    { id: 33, node_name: 'SIM-08', cell_name: 'SIM-08-13-HCM', enodeb_id: 910007, cell_id: 13, province: 'TP. HO CHI MINH', province_code: 'HCM', latitude: 10.782, longitude: 106.707, azimuth_deg: 209, beamwidth_deg: 65, cqi_avg: 12.49, cqi_bad_ratio: 0.0, coverage_issue: 'NONE', cssr: 99.7, service_drop_all: 0.3, traffic_gb: 5.9, traffic_percent_hour: 98.0, user_dl_avg_thput: 52.4, user_dl_avg_thput_percent_hour: 106.0, a1_rule_group: 'NORMAL', a4_flags: [], is_anomaly: false }
+];
+
 // Bảng ánh xạ nhãn tiếng Việt và mã màu chuẩn NOC cho từng mức độ rủi ro
 const RISK_METADATA = {
     HIGH: { label_vn: 'Nguy cơ cao', color: '#ef4444', default_score: 85 },
@@ -1456,11 +1509,459 @@ const getNearbyCells = async (req, res) => {
     }
 };
 
+/**
+ * Hàm chiếu điểm địa cầu (tương đương PostGIS ST_Project trên WGS 84)
+ * Dùng cho chế độ dự phòng khi môi trường kiểm thử chưa bật Docker PostgreSQL/PostGIS.
+ */
+const projectDestinationPoint = (latDeg, lngDeg, distanceMeters, azimuthDeg) => {
+    const R = 6371008.8;
+    const angularDist = distanceMeters / R;
+    const normalizedAzimuth = ((azimuthDeg % 360) + 360) % 360;
+    const bearing = (normalizedAzimuth * Math.PI) / 180;
+    const lat1 = (latDeg * Math.PI) / 180;
+    const lng1 = (lngDeg * Math.PI) / 180;
+
+    const sinLat1 = Math.sin(lat1);
+    const cosLat1 = Math.cos(lat1);
+    const sinAd = Math.sin(angularDist);
+    const cosAd = Math.cos(angularDist);
+
+    const lat2 = Math.asin(sinLat1 * cosAd + cosLat1 * sinAd * Math.cos(bearing));
+    const lng2 =
+        lng1 +
+        Math.atan2(
+            Math.sin(bearing) * sinAd * cosLat1,
+            cosAd - sinLat1 * Math.sin(lat2)
+        );
+
+    return [
+        Number((lng2 * (180 / Math.PI)).toFixed(6)),
+        Number((lat2 * (180 / Math.PI)).toFixed(6))
+    ];
+};
+
+/**
+ * Dựng đa giác GeoJSON hình quạt phủ sóng (Polygon khép kín) cho 1 Cell
+ * từ tâm trạm (lat, lng), góc phương vị azimuth_deg, độ mở beamwidth_deg và bán kính radiusMeters.
+ */
+const buildSectorPolygonGeoJSON = (
+    lat,
+    lng,
+    azimuthDeg,
+    beamwidthDeg = DEFAULT_SECTOR_BEAMWIDTH_DEG,
+    radiusMeters = DEFAULT_SECTOR_RADIUS_METERS,
+    arcSteps = SECTOR_ARC_STEPS
+) => {
+    const centerPoint = [Number(Number(lng).toFixed(6)), Number(Number(lat).toFixed(6))];
+    const startAngle = Number(azimuthDeg) - Number(beamwidthDeg) / 2;
+    const stepAngle = Number(beamwidthDeg) / arcSteps;
+
+    const ring = [centerPoint];
+    for (let step = 0; step <= arcSteps; step += 1) {
+        const angle = startAngle + stepAngle * step;
+        ring.push(projectDestinationPoint(Number(lat), Number(lng), Number(radiusMeters), angle));
+    }
+    ring.push(centerPoint);
+
+    return {
+        type: 'Polygon',
+        coordinates: [ring]
+    };
+};
+
+/**
+ * ==============================================================================
+ * CHỨC NĂNG 5 (TÍNH NĂNG #6): SINH ĐA GIÁC GEOJSON QUẠT PHỦ SÓNG 3 CÁNH (SECTORS)
+ * ==============================================================================
+ * Tuyến đường (Routes):
+ * - GET /api/spatial/sectors?province=...
+ * - GET /api/spatial/sectors-geojson?province=...
+ *
+ * Tham số truy vấn tùy chọn (Query Parameters):
+ * - province (hoặc province_code / area): Lọc theo mã tỉnh (CTO, BTE, AGG, HCM) hoặc tên tỉnh
+ * - radius: Bán kính quạt phủ sóng tính bằng mét (mặc định 500 m, tối đa 10000 m)
+ * - coverage_issue: Lọc theo phân loại vùng phủ ('ALL', 'COVERAGE_HOLE', 'CONGESTION', 'NONE')
+ * - a1_rule_group / group: Lọc theo nhóm lỗi Tầng 1 ('ALL', 'A1_rule_vh', 'A1_rule_kt', 'NORMAL')
+ * - node_name: Lọc theo tên trạm eNodeB
+ *
+ * Nghiệp vụ & Hình học PostGIS:
+ * - Từ tọa độ trạm (geom), góc phương vị (azimuth_deg), góc mở búp sóng (beamwidth_deg = 65 độ)
+ *   và bán kính mặc định 500 m, sử dụng PostGIS `ST_Project` nội suy cung tròn gồm 12 đoạn
+ *   trong khoảng [azimuth_deg - beamwidth_deg/2, azimuth_deg + beamwidth_deg/2], khép kín về tâm
+ *   bằng `ST_MakeLine` và dựng đa giác GeoJSON `Polygon` qua `ST_MakePolygon` + `ST_AsGeoJSON`.
+ * - Thuộc tính trọng tâm: `cell_name`, `azimuth_deg`, `a1_rule_group`, `cqi_bad_ratio`, `coverage_issue`.
+ */
+const getSectorsGeoJSON = async (req, res) => {
+    try {
+        const {
+            province,
+            province_code,
+            area,
+            radius = DEFAULT_SECTOR_RADIUS_METERS,
+            coverage_issue,
+            a1_rule_group,
+            group,
+            node_name
+        } = req.query;
+
+        // 1. Xác thực bán kính quạt phủ sóng (mặc định 500 m)
+        const sectorRadiusMeters = parseFloat(radius);
+        if (isNaN(sectorRadiusMeters) || sectorRadiusMeters <= 0 || sectorRadiusMeters > 10000) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tham số radius (mét) của quạt phủ sóng phải là số dương trong khoảng (0, 10000]'
+            });
+        }
+
+        // 2. Xác thực bộ lọc coverage_issue (nếu có)
+        let appliedCoverageFilter = 'ALL';
+        if (coverage_issue !== undefined && String(coverage_issue).trim() !== '') {
+            const normCoverage = String(coverage_issue).trim().toUpperCase();
+            if (normCoverage !== 'ALL') {
+                if (!VALID_COVERAGE_ISSUES.includes(normCoverage)) {
+                    return res.status(400).json({
+                        status: 'error',
+                        message: `Tham số coverage_issue không hợp lệ. Chỉ chấp nhận: ALL, ${VALID_COVERAGE_ISSUES.join(', ')}`
+                    });
+                }
+                appliedCoverageFilter = normCoverage;
+            }
+        }
+
+        // 3. Xác thực bộ lọc a1_rule_group (nếu có)
+        const rawGroup = a1_rule_group ?? group;
+        let appliedGroupFilter = 'ALL';
+        if (rawGroup !== undefined && String(rawGroup).trim() !== '') {
+            const normGroup = String(rawGroup).trim().toUpperCase();
+            if (normGroup !== 'ALL') {
+                let mappedGroup = normGroup;
+                if (normGroup === 'VH' || normGroup === 'A1_RULE_VH') mappedGroup = 'A1_rule_vh';
+                else if (normGroup === 'KT' || normGroup === 'A1_RULE_KT') mappedGroup = 'A1_rule_kt';
+                else if (normGroup === 'NORMAL') mappedGroup = 'NORMAL';
+                else if (!VALID_A1_GROUPS.includes(normGroup)) {
+                    return res.status(400).json({
+                        status: 'error',
+                        message: 'Tham số a1_rule_group không hợp lệ. Chỉ chấp nhận: ALL, A1_rule_vh, A1_rule_kt, NORMAL'
+                    });
+                }
+                appliedGroupFilter = mappedGroup;
+            }
+        }
+
+        // 4. Chuẩn hóa bộ lọc tỉnh (province / province_code / area) và trạm (node_name)
+        const rawProvince = province ?? province_code ?? area;
+        let appliedProvinceFilter = 'ALL';
+        if (rawProvince !== undefined && String(rawProvince).trim() !== '') {
+            const trimmedProvince = String(rawProvince).trim();
+            if (trimmedProvince.length > 80) {
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Tham số province không hợp lệ (tối đa 80 ký tự)'
+                });
+            }
+            if (trimmedProvince.toUpperCase() !== 'ALL') {
+                appliedProvinceFilter = trimmedProvince;
+            }
+        }
+
+        const appliedNodeFilter =
+            node_name !== undefined && String(node_name).trim() !== ''
+                ? String(node_name).trim()
+                : '';
+
+        // 5. Xây dựng điều kiện WHERE tham số hóa ($1 dành cho bán kính quạt trong ST_Project)
+        const values = [sectorRadiusMeters];
+        const conditions = [];
+
+        if (appliedProvinceFilter !== 'ALL') {
+            values.push(appliedProvinceFilter.toUpperCase());
+            const codeIdx = values.length;
+            values.push(`%${appliedProvinceFilter}%`);
+            const textIdx = values.length;
+            conditions.push(
+                `(UPPER(c.province_code) = $${codeIdx} OR UPPER(RIGHT(c.cell_name, 3)) = $${codeIdx} OR c.province ILIKE $${textIdx})`
+            );
+        }
+
+        if (appliedGroupFilter !== 'ALL') {
+            values.push(appliedGroupFilter);
+            conditions.push(`UPPER(COALESCE(c.a1_rule_group, 'NORMAL')) = UPPER($${values.length})`);
+        }
+
+        if (appliedCoverageFilter !== 'ALL') {
+            values.push(appliedCoverageFilter);
+            conditions.push(`UPPER(COALESCE(c.coverage_issue, 'NONE')) = $${values.length}`);
+        }
+
+        if (appliedNodeFilter !== '') {
+            values.push(appliedNodeFilter);
+            conditions.push(`UPPER(c.node_name) = UPPER($${values.length})`);
+        }
+
+        const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+        // Câu truy vấn PostGIS sinh đa giác quạt phủ sóng bằng ST_Project + ST_MakePolygon + ST_AsGeoJSON
+        const query = `
+            WITH base_cells AS (
+                SELECT
+                    c.id,
+                    c.node_name,
+                    c.cell_name,
+                    c.enodeb_id,
+                    c.cell_id,
+                    c.province,
+                    COALESCE(NULLIF(c.province_code, ''), RIGHT(c.cell_name, 3)) AS province_code,
+                    c.latitude,
+                    c.longitude,
+                    COALESCE(c.azimuth_deg, 0.0) AS azimuth_deg,
+                    COALESCE(c.beamwidth_deg, ${DEFAULT_SECTOR_BEAMWIDTH_DEG}.0) AS beamwidth_deg,
+                    COALESCE(c.cqi_avg, 12.5) AS cqi_avg,
+                    COALESCE(c.cqi_bad_ratio, 0.0) AS cqi_bad_ratio,
+                    COALESCE(NULLIF(c.coverage_issue, ''), 'NONE') AS coverage_issue,
+                    c.cssr,
+                    c.service_drop_all,
+                    c.traffic_gb,
+                    c.traffic_percent_hour,
+                    c.user_dl_avg_thput,
+                    c.user_dl_avg_thput_percent_hour,
+                    COALESCE(c.a1_rule_group, 'NORMAL') AS a1_rule_group,
+                    COALESCE(c.a4_flags, '{}'::text[]) AS a4_flags,
+                    COALESCE(c.is_anomaly, FALSE) AS is_anomaly,
+                    c.sta_datetime,
+                    COALESCE(c.geom, ST_SetSRID(ST_MakePoint(c.longitude, c.latitude), 4326)) AS cell_geom
+                FROM network_cells c
+                ${whereClause}
+            )
+            SELECT
+                bc.id,
+                bc.node_name,
+                bc.cell_name,
+                bc.enodeb_id,
+                bc.cell_id,
+                bc.province,
+                bc.province_code,
+                bc.latitude,
+                bc.longitude,
+                bc.azimuth_deg,
+                bc.beamwidth_deg,
+                bc.cqi_avg,
+                bc.cqi_bad_ratio,
+                bc.coverage_issue,
+                bc.cssr,
+                bc.service_drop_all,
+                bc.traffic_gb,
+                bc.traffic_percent_hour,
+                bc.user_dl_avg_thput,
+                bc.user_dl_avg_thput_percent_hour,
+                bc.a1_rule_group,
+                bc.a4_flags,
+                bc.is_anomaly,
+                bc.sta_datetime,
+                ST_AsGeoJSON(
+                    ST_MakePolygon(
+                        ST_MakeLine(
+                            ARRAY(
+                                SELECT pt
+                                FROM (
+                                    SELECT 0 AS seq, bc.cell_geom AS pt
+                                    UNION ALL
+                                    SELECT
+                                        step + 1 AS seq,
+                                        ST_Project(
+                                            bc.cell_geom::geography,
+                                            $1::double precision,
+                                            RADIANS(
+                                                MOD(
+                                                    MOD(
+                                                        (bc.azimuth_deg - (bc.beamwidth_deg / 2.0) + (bc.beamwidth_deg * step / ${SECTOR_ARC_STEPS}.0))::numeric,
+                                                        360
+                                                    ) + 360,
+                                                    360
+                                                )::double precision
+                                            )
+                                        )::geometry AS pt
+                                    FROM generate_series(0, ${SECTOR_ARC_STEPS}) AS step
+                                    UNION ALL
+                                    SELECT ${SECTOR_ARC_STEPS + 2} AS seq, bc.cell_geom AS pt
+                                ) ring_points
+                                ORDER BY seq ASC
+                            )
+                        )
+                    )
+                )::json AS geometry
+            FROM base_cells bc
+            ORDER BY bc.id ASC;
+        `;
+
+        let rows = [];
+        let dataSource = 'PostgreSQL_PostGIS';
+
+        try {
+            const result = await db.query(query, values);
+            rows = result.rows || [];
+        } catch (dbErr) {
+            // Cơ chế dự phòng đồng bộ 33 Cell v2 khi chưa bật Docker PostgreSQL/PostGIS
+            dataSource = 'Fallback_Seed_Dataset';
+            rows = FALLBACK_SECTOR_CELLS.filter((cell) => {
+                if (appliedProvinceFilter !== 'ALL') {
+                    const upperProv = appliedProvinceFilter.toUpperCase();
+                    const matchesProv =
+                        String(cell.province_code).toUpperCase() === upperProv ||
+                        String(cell.cell_name).slice(-3).toUpperCase() === upperProv ||
+                        String(cell.province).toUpperCase().includes(upperProv);
+                    if (!matchesProv) return false;
+                }
+                if (
+                    appliedGroupFilter !== 'ALL' &&
+                    String(cell.a1_rule_group).toUpperCase() !== appliedGroupFilter.toUpperCase()
+                ) {
+                    return false;
+                }
+                if (
+                    appliedCoverageFilter !== 'ALL' &&
+                    String(cell.coverage_issue).toUpperCase() !== appliedCoverageFilter
+                ) {
+                    return false;
+                }
+                if (
+                    appliedNodeFilter !== '' &&
+                    String(cell.node_name).toUpperCase() !== appliedNodeFilter.toUpperCase()
+                ) {
+                    return false;
+                }
+                return true;
+            }).map((cell) => ({
+                ...cell,
+                geometry: buildSectorPolygonGeoJSON(
+                    cell.latitude,
+                    cell.longitude,
+                    cell.azimuth_deg,
+                    cell.beamwidth_deg,
+                    sectorRadiusMeters,
+                    SECTOR_ARC_STEPS
+                )
+            }));
+        }
+
+        const features = rows.map((row) => {
+            const azimuthDeg = parseSafeNumber(row.azimuth_deg, 0);
+            const beamwidthDeg = parseSafeNumber(row.beamwidth_deg, DEFAULT_SECTOR_BEAMWIDTH_DEG);
+            const cqiAvg = parseSafeNumber(row.cqi_avg, 12.5);
+            const cqiBadRatio = parseSafeNumber(row.cqi_bad_ratio, 0);
+            const coverageIssue = String(row.coverage_issue || 'NONE').toUpperCase();
+            const a1RuleGroup = row.a1_rule_group || 'NORMAL';
+            const a1Meta = A1_GROUP_METADATA[a1RuleGroup] || A1_GROUP_METADATA.NORMAL;
+            const coverageMeta = COVERAGE_ISSUE_METADATA[coverageIssue] || COVERAGE_ISSUE_METADATA.NONE;
+
+            const geometry =
+                typeof row.geometry === 'string'
+                    ? JSON.parse(row.geometry)
+                    : row.geometry ||
+                      buildSectorPolygonGeoJSON(
+                          row.latitude,
+                          row.longitude,
+                          azimuthDeg,
+                          beamwidthDeg,
+                          sectorRadiusMeters,
+                          SECTOR_ARC_STEPS
+                      );
+
+            // Màu quạt ưu tiên tách rõ Lõm sóng vật lý, Nghẽn tải và 2 nhóm lỗi A1
+            const sectorColor =
+                coverageIssue === 'COVERAGE_HOLE'
+                    ? coverageMeta.color
+                    : coverageIssue === 'CONGESTION'
+                    ? coverageMeta.color
+                    : a1Meta.color;
+
+            return {
+                type: 'Feature',
+                id: row.id ?? row.cell_name,
+                geometry,
+                properties: {
+                    id: row.id,
+                    cell_name: row.cell_name,
+                    node_name: row.node_name,
+                    enodeb_id: row.enodeb_id,
+                    cell_id: row.cell_id,
+                    province: row.province,
+                    province_code: row.province_code,
+                    latitude: Number(row.latitude),
+                    longitude: Number(row.longitude),
+                    azimuth_deg: azimuthDeg,
+                    beamwidth_deg: beamwidthDeg,
+                    radius_meters: sectorRadiusMeters,
+                    a1_rule_group: a1RuleGroup,
+                    a1_group_name_vn: a1Meta.group_name_vn,
+                    cqi_avg: cqiAvg,
+                    cqi_bad_ratio: cqiBadRatio,
+                    coverage_issue: coverageIssue,
+                    coverage_issue_vn: coverageMeta.label_vn,
+                    coverage_color: coverageMeta.color,
+                    risk_level: a1Meta.risk_level,
+                    risk_color: a1Meta.color,
+                    sector_color: sectorColor,
+                    cssr: parseSafeNumber(row.cssr, 99.5),
+                    service_drop_all: parseSafeNumber(row.service_drop_all, 0.5),
+                    traffic_gb: parseSafeNumber(row.traffic_gb, 4.0),
+                    traffic_percent_hour: parseSafeNumber(row.traffic_percent_hour, 100.0),
+                    user_dl_avg_thput: parseSafeNumber(row.user_dl_avg_thput, 42.0),
+                    a4_flags: Array.isArray(row.a4_flags) ? row.a4_flags : [],
+                    is_anomaly: Boolean(row.is_anomaly),
+                    sta_datetime: row.sta_datetime || null
+                }
+            };
+        });
+
+        const summary = {
+            total_sectors: features.length,
+            coverage_hole_count: features.filter((f) => f.properties.coverage_issue === 'COVERAGE_HOLE').length,
+            congestion_count: features.filter((f) => f.properties.coverage_issue === 'CONGESTION').length,
+            normal_coverage_count: features.filter((f) => f.properties.coverage_issue === 'NONE').length,
+            vh_alert_cells: features.filter((f) => f.properties.a1_rule_group === 'A1_rule_vh').length,
+            kt_alert_cells: features.filter((f) => f.properties.a1_rule_group === 'A1_rule_kt').length
+        };
+
+        return res.status(200).json({
+            status: 'success',
+            message: `Sinh đa giác GeoJSON quạt phủ sóng cho ${features.length} Cell 4G LTE thành công`,
+            data_source: dataSource,
+            sector_params: {
+                algorithm: 'PostGIS ST_Project + ST_MakePolygon',
+                radius_meters: sectorRadiusMeters,
+                default_beamwidth_deg: DEFAULT_SECTOR_BEAMWIDTH_DEG,
+                arc_segments: SECTOR_ARC_STEPS
+            },
+            filters: {
+                province: appliedProvinceFilter,
+                a1_rule_group: appliedGroupFilter,
+                coverage_issue: appliedCoverageFilter,
+                node_name: appliedNodeFilter
+            },
+            summary,
+            total_features: features.length,
+            data: {
+                type: 'FeatureCollection',
+                features
+            }
+        });
+    } catch (error) {
+        console.error('[SPATIAL ERROR getSectorsGeoJSON]:', error.message);
+        return res.status(500).json({
+            status: 'error',
+            message: 'Lỗi truy vấn không gian PostGIS khi sinh đa giác quạt phủ sóng Cell',
+            details: error.message
+        });
+    }
+};
+
 module.exports = {
     getStationsGeoJSON,
     getDegradedClustersGeoJSON,
     getVnptCellsGeoJSON,
     getNearbyCells,
+    getSectorsGeoJSON,
+    buildSectorPolygonGeoJSON,
     evaluateCellA1Anomalies,
     decodeA4Flags
 };
