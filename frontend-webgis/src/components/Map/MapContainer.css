@@ -94,364 +94,232 @@
 .fiber-backbone-glow {
   filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.55));
 }
+/* ==============================================================================
+   BỔ SUNG GIAO DIỆN ĐIỀU KHIỂN BẢN ĐỒ VÀ SECTOR FAN LAYER
+   Tuần 6 - Tính năng #6
+   Phụ trách bổ sung: Võ Ngọc Quý (Web GIS Engineer)
+   ============================================================================== */
 
-/* Hiệu ứng sóng radar 4G LTE phát xung nhịp thở quanh trạm suy giảm */
-@keyframes radarPulseAnim {
-  0%, 100% {
-    stroke-opacity: 0.9;
-    stroke-width: 2;
-    fill-opacity: 0.14;
-  }
-  50% {
-    stroke-opacity: 0.25;
-    stroke-width: 6;
-    fill-opacity: 0.03;
-  }
-}
-
-.radar-wave-ring {
-  animation: radarPulseAnim 2.1s ease-in-out infinite;
-}
-
-/* Thanh trạng thái & nút điều khiển nổi góc trên trái (Glass HUD gọn nhẹ) */
+/* 1. Thanh điều khiển nổi phía trên bản đồ */
 .map-overlay-top {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 500;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 510;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
+  pointer-events: none;
 }
 
+.map-overlay-top > * {
+  pointer-events: auto;
+}
+
+/* 2. Trạng thái kết nối Backend API */
 .source-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 11px;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 12px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-  backdrop-filter: blur(12px);
-  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  white-space: nowrap;
+  background: rgba(6, 18, 32, 0.95);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #e2e8f0;
 }
 
 .source-pill.pill-live {
-  background: rgba(7, 15, 30, 0.86);
   color: #4ade80;
-  border: 1px solid rgba(74, 222, 128, 0.45);
+  border-color: rgba(34, 197, 94, 0.45);
 }
 
 .source-pill.pill-fallback {
-  background: rgba(7, 15, 30, 0.86);
   color: #fbbf24;
-  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-color: rgba(245, 158, 11, 0.45);
 }
 
-.status-dot {
+/* Chấm trạng thái kết nối */
+.source-pill .status-dot {
+  display: inline-block;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: currentColor;
-  display: inline-block;
   box-shadow: 0 0 8px currentColor;
 }
 
-.map-overlay-actions {
-  display: flex;
+/* 3. Định dạng các nút điều khiển bản đồ */
+.map-overlay-top button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 5px;
-}
-
-.map-ctrl-btn {
-  padding: 5px 10px;
+  padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.32);
-  background: rgba(7, 15, 30, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: rgba(8, 23, 40, 0.95);
   color: #e2e8f0;
   font-size: 11px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
-  backdrop-filter: blur(12px);
-  box-shadow: 0 6px 16px rgba(2, 6, 23, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: all 0.18s ease;
+  transition: all 0.2s ease;
 }
 
-.map-ctrl-btn:hover {
-  transform: translateY(-1px);
+/* Hiệu ứng khi rê chuột */
+.map-overlay-top button:hover {
+  background: rgba(14, 116, 144, 0.9);
   border-color: #38bdf8;
-  color: #bae6fd;
-}
-
-.map-ctrl-btn.active {
-  background: linear-gradient(135deg, #0284c7, #0ea5e9);
-  border-color: rgba(125, 211, 252, 0.65);
   color: #ffffff;
-  box-shadow: 0 6px 16px rgba(2, 132, 199, 0.45);
 }
 
-.map-ctrl-btn.retry-btn {
-  background: #0f172a;
-  color: #38bdf8;
-  border-color: #334155;
+/* Trạng thái nút đang được kích hoạt */
+.map-overlay-top button.active,
+.map-overlay-top button.is-active,
+.map-overlay-top button.enabled,
+.map-overlay-top button[aria-pressed="true"] {
+  background: linear-gradient(
+    135deg,
+    #0284c7,
+    #0ea5e9
+  );
+  border-color: #38bdf8;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(14, 165, 233, 0.35);
 }
 
-.map-ctrl-btn.retry-btn:hover {
-  background: #1e293b;
-}
-
-/* Thẻ hiển thị trạm đang chọn nổi góc trên phải (3D HUD) */
-.map-selected-banner {
+/* 4. Khung chú giải rủi ro phía dưới bản đồ */
+.map-legend,
+.map-overlay-bottom,
+.map-overlay-bottom-left {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 500;
-  max-width: 250px;
-  padding: 8px 12px;
+  bottom: 14px;
+  left: 14px;
+  z-index: 510;
+  min-width: 220px;
+  max-width: calc(100% - 28px);
+  padding: 10px 12px;
   border-radius: 10px;
-  background: rgba(7, 15, 30, 0.88);
-  color: #f8fafc;
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  box-shadow: 0 10px 24px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(12px);
+  background: rgba(6, 18, 32, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #e2e8f0;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  font-size: 11px;
+  box-sizing: border-box;
 }
 
-.selected-banner-label {
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #38bdf8;
-}
-
-.selected-banner-title {
-  font-size: 12px;
-  font-weight: 700;
-  margin-top: 2px;
-}
-
-.selected-banner-coords {
-  font-size: 10.5px;
-  color: #94a3b8;
-  margin-top: 2px;
-}
-
-/* Chú giải bản đồ nổi góc dưới trái (Dark Glass siêu gọn) */
-.map-legend {
-  position: absolute;
-  bottom: 12px;
-  left: 10px;
-  z-index: 500;
-  background: rgba(7, 15, 30, 0.86);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(56, 189, 248, 0.25);
-  border-radius: 10px;
-  padding: 7px 11px;
-  box-shadow: 0 10px 24px rgba(2, 6, 23, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
+/* Tiêu đề chú giải */
 .legend-title {
-  font-size: 9.5px;
-  font-weight: 800;
+  margin-bottom: 7px;
   color: #7dd3fc;
-  letter-spacing: 0.06em;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
 }
 
+/* Từng dòng chú giải */
 .legend-item {
   display: flex;
   align-items: center;
   gap: 7px;
+  margin: 5px 0;
   font-size: 11px;
+  line-height: 1.5;
   color: #e2e8f0;
-  font-weight: 500;
 }
 
+/* Chấm màu biểu thị mức độ rủi ro */
 .legend-dot {
+  display: inline-block;
   width: 10px;
   height: 10px;
+  min-width: 10px;
   border-radius: 50%;
-  flex-shrink: 0;
 }
 
-.dot-high {
-  background: #ef4444;
-}
-
-.dot-medium {
-  background: #f59e0b;
-}
-
-.dot-low {
-  background: #22c55e;
-}
-
-/* Giao diện Popup KPI chi tiết */
+/* 5. Giao diện Popup thông tin Cell và Sector */
 .gis-popup {
-  min-width: 260px;
-  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
-}
-
-.gis-popup-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.gis-popup-code {
-  font-size: 11.5px;
-  font-weight: 800;
-  color: #0284c7;
-}
-
-.gis-popup-badge {
-  color: #ffffff;
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
+  min-width: 210px;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .gis-popup-title {
-  margin: 0 0 4px;
-  font-size: 14.5px;
-  color: #0f172a;
+  margin: 0 0 8px;
+  color: #0284c7;
+  font-size: 14px;
+  font-weight: 800;
 }
 
-.gis-popup-sub {
-  font-size: 12px;
-  color: #475569;
-  margin-bottom: 10px;
-}
-
+/* Bố cục các chỉ số KPI */
 .gis-popup-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  margin-bottom: 10px;
+  margin: 10px 0;
 }
 
 .gis-kpi-cell {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  padding: 6px 8px;
   display: flex;
   flex-direction: column;
+  gap: 3px;
+  padding: 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f1f5f9;
 }
 
 .gis-kpi-cell span {
-  font-size: 10.5px;
   color: #64748b;
+  font-size: 10px;
 }
 
 .gis-kpi-cell strong {
-  font-size: 12.5px;
   color: #0f172a;
-  margin-top: 2px;
-}
-
-.gis-popup-rule {
   font-size: 12px;
-  color: #1e293b;
-  padding-top: 6px;
-  border-top: 1px dashed #cbd5e1;
 }
 
-.gis-popup-flags {
-  margin-top: 8px;
+/* 6. Hiệu ứng tương tác vùng phủ sóng Sector */
+.sector-fan {
+  cursor: pointer;
+  transition: fill-opacity 0.2s ease;
 }
 
-.flags-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: #b91c1c;
-  margin-bottom: 4px;
+.sector-fan:hover {
+  fill-opacity: 0.72;
 }
 
-.flags-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+/* 7. Điều chỉnh giao diện trên màn hình nhỏ */
+@media (max-width: 768px) {
+  .map-overlay-top {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    gap: 5px;
+  }
+
+  .map-overlay-top button {
+    padding: 5px 8px;
+    font-size: 10px;
+  }
+
+  .source-pill {
+    font-size: 10px;
+  }
+
+  .map-legend,
+  .map-overlay-bottom,
+  .map-overlay-bottom-left {
+    min-width: 180px;
+    padding: 8px;
+  }
 }
 
-.flag-tag {
-  background: #fee2e2;
-  color: #991b1b;
-  border: 1px solid #fecaca;
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 5px;
-}
-/* ==========================================================
-   LỚP GHI CHÚ CHỦ QUYỀN TRÊN BẢN ĐỒ
-   Phụ trách: Võ Ngọc Quý (Web GIS Engineer)
-   ========================================================== */
-
-/* Định dạng nhãn địa danh */
-.leaflet-tooltip.sovereignty-label {
-    background-color: #c65b22;
-    color: #ffffff;
-    border: 2px solid #f5c49b;
-    border-radius: 20px;
-    padding: 5px 12px;
-    font-size: 12px;
-    font-weight: 700;
-    white-space: nowrap;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
-    pointer-events: none;
-}
-
-/* Ẩn mũi tên mặc định của Tooltip */
-.leaflet-tooltip.sovereignty-label::before {
-    display: none;
-}
-
-/* Nhãn tỉnh/thành phố Việt Nam tinh tế trên nền bản đồ không nhãn ngoại quốc */
-.leaflet-tooltip.vn-city-label {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  color: rgba(186, 230, 253, 0.9);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  text-shadow: 0 1px 4px rgba(2, 6, 23, 0.95);
-  pointer-events: none;
-  padding: 0;
-}
-.leaflet-tooltip.vn-city-label::before {
-  display: none;
-}
-.map-wrapper.tactical-light .leaflet-tooltip.vn-city-label {
-  color: #0f172a;
-  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.95);
-}
-/* ==========================================================
-   LỚP KHOANH VÙNG SUY GIẢM TẦNG 3 - TUẦN 5
-   Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
-   ========================================================== */
-
-/* Định dạng nhãn thông tin cụm suy giảm (Dark Glass HUD khi hover) */
-.leaflet-tooltip.cluster-zone-label {
-  background: rgba(7, 15, 30, 0.92);
-  color: #f8fafc;
-  border: 1px solid rgba(248, 113, 113, 0.65);
-  border-radius: 10px;
-  padding: 6px 10px;
-  font-size: 11px;
-  font-weight: 700;
-  text-align: center;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.55);
-  pointer-events: none;
-}
-
-/* Ẩn mũi tên mặc định của Tooltip */
-.leaflet-tooltip.cluster-zone-label::before {
-  display: none;
-}
+/* ==================== KẾT THÚC BỔ SUNG TUẦN 6 ==================== */
