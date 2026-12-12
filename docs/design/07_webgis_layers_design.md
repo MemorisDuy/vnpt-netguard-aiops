@@ -216,3 +216,38 @@ Kết quả GIS-01 đến GIS-08 là kiểm thử local ngày 03/12/2026, không
 Nhóm trưởng thực hiện kiểm thử tích hợp End-to-End cả 4 phân hệ vào ngày 05/12/2026 và tổng hợp bộ tài liệu 01–07 trước mốc Tuần 6.
 
 Tài liệu mô tả thiết kế theo mã nguồn và kết quả kiểm thử đã chia sẻ; cần đối chiếu phiên bản cuối trên GitHub khi review.
+
+---
+
+## 10. Thiết kế Tuần 6: Lớp Quạt phủ sóng Sector (#6) và Lớp Mũi tên Domino (#1)
+
+### 10.1. Lớp Quạt phủ sóng 3 cánh (`SectorFanLayer.jsx` — Tính năng #6, Code Tuần 6)
+
+- **Nguồn dữ liệu:** Gọi `getSectors()` trong `src/services/api.js` (API thật `GET /api/spatial/sectors`, tự động dùng fallback 33 Cell đồng bộ khi Backend offline) và chuẩn hóa qua `extractSectorPolygonsForMap()`.
+- **Ngưỡng hiển thị theo mức thu phóng (`SECTOR_MIN_ZOOM = 14`):**
+  - Khi `zoom < 14` hoặc chưa bật nút `"Quạt phủ sóng"`: ẩn hình quạt, giữ nguyên các chấm tròn `CircleMarker` để quan sát toàn vùng miền Nam không bị rối mắt.
+  - Khi bật `"Quạt phủ sóng"` và `zoom >= 14`: hiển thị đa giác quạt 3 cánh 120 độ (tâm tại trạm eNodeB, hướng theo `azimuth_deg`, độ mở `beamwidth_deg = 65` độ, bán kính `500 m`) và ẩn chấm tròn tương ứng của Cell đó.
+- **Quy ước màu sắc & viền chẩn đoán vùng phủ sóng:**
+
+| Thuộc tính | Giá trị | Cách hiển thị trên bản đồ | Ý nghĩa nghiệp vụ |
+|---|---|---|---|
+| `a1_rule_group` | `A1_RULE_VH` / `HIGH` | Nền đỏ (`#ff3b5c`, opacity `0.48`) | Cảnh báo mức Vận hành |
+| `a1_rule_group` | `A1_RULE_KT` / `MEDIUM` | Nền vàng (`#ffb020`, opacity `0.48`) | Cảnh báo mức Kỹ thuật |
+| `a1_rule_group` | `NORMAL` / `LOW` | Nền xanh ngọc (`#00e5a0`, opacity `0.48`) | Cell hoạt động ổn định |
+| `coverage_issue` | `COVERAGE_HOLE` | Viền nét đứt tím (`#a855f7`, `dashArray: "6 4"`, `weight: 3`) | Lõm sóng vật lý (cần chỉnh góc nghiêng / công suất ăng-ten) |
+| `coverage_issue` | `CONGESTION` | Viền nét liền cam đậm (`#ea580c`, `weight: 3`) | Nghẽn tải vùng phủ (cần san tải sang trạm lân cận) |
+| `coverage_issue` | `NONE` | Viền trùng màu nền (`weight: 2`) | Không ghi nhận bất thường phủ sóng |
+
+- **Tương tác Tooltip & Popup:** Rê chuột nổi sáng vùng quạt (`fillOpacity: 0.72`), hiện Tooltip chứa `cell_name`, nhãn tiếng Việt (`"Lõm sóng vật lý"` / `"Nghẽn tải"`) và `cqi_avg`; click mở Popup chi tiết (`cqi_avg`, `cqi_bad_ratio`, `azimuth_deg`) và đồng bộ chọn Cell sang Sidebar.
+- **Chủ quyền bản đồ:** Bảo toàn hoàn toàn `SovereigntyLayer` (Quần đảo Hoàng Sa, Quần đảo Trường Sa, Đảo Phú Quốc, Côn Đảo) ở mọi mức zoom.
+
+### 10.2. Thiết kế Lớp Mũi tên lan truyền Domino (`DominoFlowLayer` — Tính năng #1, Code Tuần 7)
+
+- **Mục tiêu nghiệp vụ:** Trực quan hóa hướng lan truyền sự cố từ trạm gốc bị suy giảm sang các trạm/Cell hàng xóm nằm trong vùng ảnh hưởng (kết hợp API Domino thiết kế ở `05_spatial_gis_design.md` dùng `ST_DWithin` và góc chiếu hướng quạt đối diện).
+- **Thành phần hiển thị dự kiến (`frontend-webgis/src/components/Map/DominoFlowLayer.jsx`):**
+  1. **Đường nối có hướng (`Polyline` + hoạt ảnh nét đứt chạy dọc chiều mũi tên):** Nối từ tọa độ `(source_lat, source_lng)` của trạm nguồn đang lỗi sang `(target_lat, target_lng)` của các trạm hàng xóm chịu áp lực dồn tải (`CONGESTION` / suy giảm nối tiếp).
+  2. **Mã hóa màu theo mức độ lan truyền (`impact_score`):**
+     - Đỏ (`#ff3b5c`): Nguy cơ lan truyền cao (`impact_score >= 0.75`), cần ưu tiên kích hoạt phương án san tải SON (#9).
+     - Cam (`#f59e0b`): Nguy cơ lan truyền trung bình (`0.40 <= impact_score < 0.75`), đưa vào danh sách theo dõi.
+  3. **Tooltip trên từng cung nối:** Hiển thị khoảng cách (`distance_m`), độ lệch góc đối diện (`azimuth_diff_deg`) và mức tăng tải dự kiến (`predicted_load_delta_pct`).
+  4. **Nút điều khiển trên bản đồ:** Bổ sung nút bật/tắt `"Luồng Domino"` cạnh nút `"Quạt phủ sóng"` trong `.map-overlay-top`, mặc định tắt khi tải trang để giữ giao diện NOC sạch sẽ.

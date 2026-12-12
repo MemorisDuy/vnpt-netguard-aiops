@@ -286,7 +286,7 @@
   font-size: 12px;
 }
 
-/* 6. Hiệu ứng tương tác vùng phủ sóng Sector */
+/* 6. Hiệu ứng tương tác vùng phủ sóng Sector & Banner trạm đang chọn */
 .sector-fan {
   cursor: pointer;
   transition: fill-opacity 0.2s ease;
@@ -294,6 +294,56 @@
 
 .sector-fan:hover {
   fill-opacity: 0.72;
+}
+
+.map-selected-banner {
+  position: absolute;
+  bottom: 22px;
+  right: 58px;
+  z-index: 505;
+  max-width: 340px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e2e8f0;
+  font-size: 11px;
+  line-height: 1.4;
+  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.55);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.banner-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #38bdf8;
+  margin-bottom: 2px;
+}
+
+.banner-title {
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.banner-coords {
+  font-size: 10px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.leaflet-tooltip.sector-fan-tooltip {
+  background: rgba(15, 23, 42, 0.94);
+  color: #f1f5f9;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  border-radius: 8px;
+  padding: 6px 10px;
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.5);
+}
+
+.leaflet-tooltip.sector-fan-tooltip::before {
+  border-top-color: rgba(15, 23, 42, 0.94);
 }
 
 /* 7. Điều chỉnh giao diện trên màn hình nhỏ */

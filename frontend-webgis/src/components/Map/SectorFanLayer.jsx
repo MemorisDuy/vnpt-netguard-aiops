@@ -30,6 +30,7 @@ function getStyle(sector) {
     : risk === "MEDIUM" ? SECTOR_COLORS.medium
     : risk === "LOW" ? SECTOR_COLORS.low : SECTOR_COLORS.unknown;
   return {
+    className: "sector-fan",
     fillColor, fillOpacity: 0.48,
     color: issue === "COVERAGE_HOLE" ? SECTOR_COLORS.hole
       : issue === "CONGESTION" ? SECTOR_COLORS.congestion : fillColor,
