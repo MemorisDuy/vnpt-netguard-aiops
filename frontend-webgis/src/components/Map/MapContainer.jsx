@@ -12,11 +12,13 @@ import {
   ZoomControl,
   CircleMarker,
   useMap,
+  useMapEvents,
 } from "react-leaflet";
 
 import "leaflet/dist/leaflet.css";
 import "./MapContainer.css";
 
+import SectorFanLayer from "./SectorFanLayer";
 import HeatmapLayer from "./HeatmapLayer";
 // Import lớp khoanh vùng suy giảm Tầng 3 - Tuần 5
 import ClusterZoneLayer from "./ClusterZoneLayer";
@@ -29,6 +31,15 @@ import { RISK_COLOR_MAP, RISK_LABEL_VN_MAP } from "../../services/api";
 // Tâm mặc định khu vực miền Nam (bao quát TP.HCM, Bến Tre, Cần Thơ, An Giang)
 const DEFAULT_CENTER = [10.42, 106.08];
 const DEFAULT_ZOOM = 9;
+// Tuần 6: Ngưỡng zoom đề xuất để chuyển chấm Cell sang quạt.
+const SECTOR_MIN_ZOOM = 14;
+function sectorCellKey(cell) {
+  return String(cell.cell_name ?? "").trim().toUpperCase();
+}
+function SectorZoomController({ onZoom }) {
+  useMapEvents({ zoomend: (event) => onZoom(event.target.getZoom()) });
+  return null;
+}
 
 // 1. Component điều khiển di chuyển tâm bản đồ khi chọn trạm hoặc chuyển nhanh khu vực
 function MapViewportController({ selectedStation, mapFocus }) {
@@ -98,6 +109,14 @@ function MapContainer({
   selectedCluster = null,
   onSelectCluster,
 }) {
+  // Tuần 6: Điều khiển lớp Sector và theo dõi dữ liệu riêng của lớp.
+  const [showSectors, setShowSectors] = useState(false);
+  const [mapZoom, setMapZoom] = useState(DEFAULT_ZOOM);
+  const [sectorData, setSectorData] = useState({ status: "idle", sectors: [] });
+  const sectorKeys = new Set(sectorData.sectors.map(sectorCellKey).filter(Boolean));
+  const showFans = showSectors && mapZoom >= SECTOR_MIN_ZOOM &&
+    ["api", "fallback"].includes(sectorData.status);
+
   // Quản lý bật/tắt lớp vùng nhiệt
   const [showHeatmap, setShowHeatmap] = useState(true);
 
@@ -125,20 +144,19 @@ function MapContainer({
       if (r === "MEDIUM") return 1;
       return 0;
     };
-    return getPriority(a) - getPriority(b);
+       return getPriority(a) - getPriority(b);
   });
-
-  return (
-    <div
-      className={`map-wrapper ${darkMap ? "tactical-dark" : "tactical-light"} ${
-        is3DView ? "map-3d-active" : ""
-      }`}
-    >
-      {/* 4 góc khung ngắm chiến thuật 3D HUD */}
-      <span className="hud-corner hud-tl" aria-hidden="true" />
-      <span className="hud-corner hud-tr" aria-hidden="true" />
-      <span className="hud-corner hud-bl" aria-hidden="true" />
-      <span className="hud-corner hud-br" aria-hidden="true" />
+return (
+  <div
+    className={`map-wrapper ${darkMap ? "tactical-dark" : "tactical-light"} ${
+      is3DView ? "map-3d-active" : ""
+    }`}
+  >
+    {/* 4 góc khung ngắm chiến thuật 3D HUD */}
+    <span className="hud-corner hud-tl" aria-hidden="true" />
+    <span className="hud-corner hud-tr" aria-hidden="true" />
+    <span className="hud-corner hud-bl" aria-hidden="true" />
+    <span className="hud-corner hud-br" aria-hidden="true" />
 
       {/* Thanh trạng thái nổi góc trên bên trái bản đồ */}
       <div className="map-overlay-top">
@@ -188,7 +206,13 @@ function MapContainer({
           >
             {showClusterZones ? "Vùng suy giảm" : "Bật vùng suy giảm"}
           </button>
-
+ 
+          {/* Tuần 6: Bật/tắt quạt phủ sóng, không thay đổi lớp cũ. */}
+          <button type="button" aria-pressed={showSectors}
+            className={`map-ctrl-btn ${showSectors ? "active" : ""}`}
+            onClick={() => setShowSectors((prev) => !prev)}>
+            {showSectors ? "Quạt phủ sóng: Bật" : "Quạt phủ sóng"}
+          </button>
           {dataSource !== "API" && onRetryApi && (
             <button type="button" className="map-ctrl-btn retry-btn" onClick={onRetryApi}>
               Thử kết nối API
@@ -210,8 +234,8 @@ function MapContainer({
             {Number(selectedStation.longitude).toFixed(4)}
           </div>
         </div>
-      )}
-
+      )}  
+  
       {/* Khung bản đồ Leaflet */}
       <LeafletMap
         center={DEFAULT_CENTER}
@@ -231,6 +255,11 @@ function MapContainer({
 
         <MapViewportController selectedStation={selectedStation} mapFocus={mapFocus} />
 
+        <SectorZoomController onZoom={setMapZoom} />
+        <SectorFanLayer visible={showSectors} zoom={mapZoom}
+          minZoom={SECTOR_MIN_ZOOM} stations={sortedStations}
+          onSelectStation={onSelectStation} onSectorData={setSectorData}
+          refreshKey={dataSource} />
         <HeatmapLayer stations={sortedStations} visible={showHeatmap} />
         {/* Lớp hiệu ứng đường truyền cáp quang liên tỉnh & sóng radar 4G LTE */}
         <NetworkTelemetryLayer stations={sortedStations} visible={showTelemetry} />
@@ -246,6 +275,8 @@ function MapContainer({
 
         {/* Render từng điểm trạm / cell lên bản đồ (Đỏ & Vàng luôn nổi trên Xanh) */}
         {sortedStations.map((station, index) => {
+          // Chỉ ẩn chấm Cell có quạt hợp lệ; giữ chấm khi API lỗi hoặc thiếu dữ liệu.
+          if (showFans && sectorKeys.has(sectorCellKey(station))) return null;
           const riskKey = String(station.risk_level || "LOW").toUpperCase();
           const ruleGroup = String(station.a1_rule_group || "").toLowerCase();
           const riskColor =
@@ -355,8 +386,8 @@ function MapContainer({
                     <div className="gis-popup-rule">
                       Nhóm cảnh báo: <strong>{getRuleGroupLabel(station.a1_rule_group)}</strong>
                     </div>
-                  )}
-
+                  )}   
+ 
                   {Array.isArray(station.a4_flags) && station.a4_flags.length > 0 && (
                     <div className="gis-popup-flags">
                       <div className="flags-label">Nguyên nhân gốc Tầng 2 (A4):</div>
@@ -379,6 +410,21 @@ function MapContainer({
       {/* Bảng chú giải màu sắc chuẩn NOC góc dưới bên trái */}
       <div className="map-legend">
         <div className="legend-title">CHÚ GIẢI RỦI RO VNPT NET</div>
+        {showSectors && (
+          <div style={{ marginBottom: 8, paddingBottom: 8, borderBottom: "1px solid #64748b66" }}>
+            <div style={{ fontWeight: 600, marginBottom: 5 }}>QUẠT PHỦ SÓNG</div>
+            <div style={{ marginBottom: 5 }}>
+              {sectorData.status === "loading" ? "Đang tải Sector..." :
+                sectorData.status === "error" ? "Lỗi API Sector – giữ chấm Cell" :
+                sectorData.status === "fallback" ? "Sector: Dữ liệu dự phòng" :
+                sectorData.status === "api" ? "Sector: API trực tiếp" : "Chờ dữ liệu"}
+            </div>
+            <div style={{ marginBottom: 5 }}>{mapZoom < SECTOR_MIN_ZOOM ? "Phóng to đến mức 14 để xem quạt" : "Chế độ chi tiết Cell"}</div>
+            <div className="legend-item"><span style={{ width: 22, borderTop: "3px dashed #a855f7" }} />Lõm sóng vật lý</div>
+            <div className="legend-item"><span style={{ width: 22, borderTop: "3px solid #ea580c" }} />Nghẽn tải</div>
+            <div className="legend-item"><span style={{ width: 22, borderTop: "3px solid #94a3b8" }} />Chưa đủ dữ liệu</div>
+          </div>
+        )}
         <div className="legend-item">
           <span className="legend-dot dot-high" />
           <span>Nguy cơ cao / Vận hành (A1_rule_vh)</span>
@@ -394,6 +440,6 @@ function MapContainer({
       </div>
     </div>
   );
-}
+}     
 
-export default MapContainer;
+export default MapContainer;                    
