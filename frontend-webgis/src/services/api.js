@@ -1290,6 +1290,23 @@ export const extractSectorPolygonsForMap = (sectorsInput) => {
         return [];
     }
 
+    // Nhóm tọa độ gốc theo trạm (node_name) để 3 cánh quạt cùng trạm luôn chụm vào 1 tâm cột ăng-ten chung
+    const stationOrigins = new Map();
+    geojson.features.forEach((feature) => {
+        const outerRing = feature?.geometry?.coordinates?.[0];
+        if (!Array.isArray(outerRing) || outerRing.length < 4) return;
+        const props = feature.properties || {};
+        const nodeKey = String(props.node_name || '').trim().toUpperCase();
+        if (!nodeKey) return;
+        const [origLng, origLat] = outerRing[0];
+        if (!Number.isFinite(Number(origLat)) || !Number.isFinite(Number(origLng))) return;
+        const entry = stationOrigins.get(nodeKey) || { sumLat: 0, sumLng: 0, count: 0 };
+        entry.sumLat += Number(origLat);
+        entry.sumLng += Number(origLng);
+        entry.count += 1;
+        stationOrigins.set(nodeKey, entry);
+    });
+
     return geojson.features
         .map((feature) => {
             const outerRing = feature?.geometry?.coordinates?.[0];
@@ -1297,11 +1314,19 @@ export const extractSectorPolygonsForMap = (sectorsInput) => {
                 return null;
             }
             const props = feature.properties || {};
-            const positions = outerRing.map(([lng, lat]) => [Number(lat), Number(lng)]);
+            const nodeKey = String(props.node_name || '').trim().toUpperCase();
+            const [origLng, origLat] = outerRing[0];
+            const st = nodeKey ? stationOrigins.get(nodeKey) : null;
+            const targetLat = st && st.count > 0 ? st.sumLat / st.count : Number(origLat);
+            const targetLng = st && st.count > 0 ? st.sumLng / st.count : Number(origLng);
+            const dLat = targetLat - Number(origLat);
+            const dLng = targetLng - Number(origLng);
+
+            const positions = outerRing.map(([lng, lat]) => [Number(lat) + dLat, Number(lng) + dLng]);
             return {
                 ...props,
                 id: feature.id ?? props.id ?? props.cell_name,
-                center: [Number(props.latitude), Number(props.longitude)],
+                center: [targetLat, targetLng],
                 positions
             };
         })
