@@ -207,8 +207,9 @@ sequenceDiagram
     BE->>DB: Cập nhật trạng thái & kích hoạt hậu kiểm KPI 2 giờ (#11)
 ```
 
-- **Nội dung tin nhắn Telegram tiêu chuẩn:** Bao gồm mã phiếu `ticket_code`, tên trạm/cell, hạng ưu tiên `P1/P2`, chẩn đoán sơ bộ (`S1` đứt truyền dẫn / `COVERAGE_HOLE` lõm sóng), thời hạn `sla_deadline` và đường dẫn định vị trực tiếp `https://www.google.com/maps?q=<latitude>,<longitude>` dẫn thẳng tới chân cột trạm BTS.
-- **An toàn cấu hình:** Token `TELEGRAM_BOT_TOKEN` và `TELEGRAM_CHAT_ID` chỉ nạp qua biến môi trường `.env`; khi không khai báo token, hệ thống lưu phiếu bình thường trong CSDL và ghi nhận trạng thái `telegram_delivery = 'SKIPPED_NO_TOKEN'` để không làm gián đoạn luồng API.
+- **Nội dung thông báo tiêu chuẩn (Chuông Web + Discord Webhook / Viber Bot):** Bao gồm mã phiếu `ticket_code`, tên trạm/cell, hạng ưu tiên `P1/P2`, chẩn đoán sơ bộ (`S1` đứt truyền dẫn / `COVERAGE_HOLE` lõm sóng), thời hạn `sla_deadline` và đường dẫn định vị trực tiếp `https://www.google.com/maps/dir/?api=1&destination=<latitude>,<longitude>` dẫn thẳng tới chân cột trạm BTS.
+- **Chuông thông báo khẩn trên WebGIS NOC (Tuần 11):** Nút chuông trên thanh Topbar chỉ hiển thị các cảnh báo khẩn `P1` / `CRITICAL` (kèm số đếm badge đỏ); bấm vào từng dòng cảnh báo sẽ bay thẳng bản đồ tới trạm sự cố.
+- **Kênh gửi tin tự động đa nền tảng (`Notification Adapter`):** Môi trường demo đồ án sử dụng `DISCORD_WEBHOOK_URL` (nhanh, miễn phí, hiển thị thẻ màu `P1/P2` theo thời gian thực), đồng thời giữ sẵn cổng chuẩn `VIBER_BOT_TOKEN` (`chatapi.viber.com/pa/send_message`) phù hợp thực tế vận hành VNPT NET. Khi chưa cấu hình `.env`, hệ thống vẫn lưu phiếu bình thường và ghi nhận `SKIPPED_NO_WEBHOOK`.
 
 ---
 

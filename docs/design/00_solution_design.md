@@ -206,7 +206,7 @@ flowchart TB
 | #2b | Giải thích quyết định AI (`Explainable AI - % đóng góp từng KPI`) | AI, UI | Tuần 10 |
 | #3 | Giả lập đột biến lưu lượng Lễ Tết / Sự kiện (`What-If Traffic Surge x1.5, x3, x5`) | AI, UI | Tuần 10 |
 | #10 | Phòng tác chiến `Digital Twin War-Room` (Giả lập đứt trạm & Áp dụng AI San tải) | Full-stack | Tuần 11 |
-| #5 | Hệ thống Phiếu điều phối sự cố (`Incident Ticket`) & cảnh báo tự động `Telegram Bot` | DB, Backend | Tuần 11 |
+| #5 | Hệ thống Phiếu điều phối sự cố (`Incident Ticket`), Chuông cảnh báo Web NOC & gửi tin tự động (`Discord Webhook` / cổng chờ `Viber Bot`) | DB, Backend, UI | Tuần 11 |
 | #11 | Đồng hồ cam kết `SLA` & Hậu kiểm tự động KPI 2 giờ sau xử lý (`Auto Post-Check`) | Backend, UI | Tuần 12 |
 
 Các tuần đệm rà soát chất lượng, sửa lỗi tích hợp và đóng gói: **Tuần 9** (Đánh giá giữa kỳ), **Tuần 13** (Kiểm thử tổng thể & tinh chỉnh) và **Tuần 16** (Đóng gói Docker Compose toàn hệ thống).
