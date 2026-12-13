@@ -203,11 +203,12 @@ flowchart TB
 | #1 | Cảnh báo hiệu ứng Domino lan truyền nghẽn sóng sang Cell hàng xóm | GIS, WebGIS | Tuần 7 |
 | #2a | Phác đồ điều phối `Fix từ xa vs Đi hiện trường` kèm nút dẫn đường GPS Google Maps | Backend, UI | Tuần 7 |
 | #9 | AI đề xuất phương án san tải sang trạm hàng xóm rảnh tải (`SON Before vs After`) | GIS, Backend, UI | Tuần 8 |
+| #5a | Chuông thông báo khẩn Web NOC (`Auto-Scan P1/CRITICAL`) & bắn cảnh báo `Discord Webhook` (cổng chờ `Viber Bot`) | Backend, UI | Tuần 8 |
 | #2b | Giải thích quyết định AI (`Explainable AI - % đóng góp từng KPI`) | AI, UI | Tuần 10 |
 | #3 | Giả lập đột biến lưu lượng Lễ Tết / Sự kiện (`What-If Traffic Surge x1.5, x3, x5`) | AI, UI | Tuần 10 |
 | #10 | Phòng tác chiến `Digital Twin War-Room` (Giả lập đứt trạm & Áp dụng AI San tải) | Full-stack | Tuần 11 |
-| #5 | Hệ thống Phiếu điều phối sự cố (`Incident Ticket`), Chuông cảnh báo Web NOC & gửi tin tự động (`Discord Webhook` / cổng chờ `Viber Bot`) | DB, Backend, UI | Tuần 11 |
-| #11 | Đồng hồ cam kết `SLA` & Hậu kiểm tự động KPI 2 giờ sau xử lý (`Auto Post-Check`) | Backend, UI | Tuần 12 |
+| #5b | Hệ thống Phiếu điều phối sự cố (`Incident Ticket`) lưu lịch sử DB đầy đủ | DB, Backend | Tuần 11 |
+| #11 | Đồng hồ cam kết `SLA`, Hậu kiểm tự động KPI 2 giờ (`Auto Post-Check`) & Trợ lý `AI Copilot NOC` | AI, Backend, UI | Tuần 12 |
 
 Các tuần đệm rà soát chất lượng, sửa lỗi tích hợp và đóng gói: **Tuần 9** (Đánh giá giữa kỳ), **Tuần 13** (Kiểm thử tổng thể & tinh chỉnh) và **Tuần 16** (Đóng gói Docker Compose toàn hệ thống).
 
