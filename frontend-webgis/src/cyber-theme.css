@@ -1,7 +1,5 @@
 /* ==============================================================================
- * CYBER-NOC THEME (MƯỢT 60FPS - CHỮ RÕ NÉT)
- * Chỉ dùng viền neon, bóng nhẹ và animation GPU nhẹ trên Header;
- * KHÔNG phủ lớp đè toàn màn hình hay xoay radar trên bản đồ để tránh giật lag.
+ * CYBER-NOC THEME (MƯỢT 60FPS - CHỮ RÕ NÉT - RADAR NẰM DƯỚI MARKER & CHỮ)
  * ============================================================================== */
 
 :root {
@@ -10,15 +8,34 @@
   --cy-bg: #040a14;
 }
 
-/* ---------- Nền tổng ---------- */
-.app {
-  background: radial-gradient(circle at 20% 0%, #0b1e3b 0%, var(--cy-bg) 68%);
+@keyframes cyRadar {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
 }
 
-/* ---------- Header ---------- */
+/* ---------- Nền tổng có lưới mờ nhẹ ---------- */
+.app {
+  background:
+    linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px) 0 0 / 32px 32px,
+    radial-gradient(circle at 20% 0%, #0b1e3b 0%, var(--cy-bg) 68%);
+}
+
+/* ---------- Header (giữ chữ rõ, không giật) ---------- */
 .app-header {
+  position: relative;
+  overflow: hidden;
   border-bottom: 1px solid rgba(0, 229, 160, 0.42);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(0, 229, 160, 0.2);
+}
+
+.app-header > *:not(.matrix-rain-canvas) {
+  position: relative;
+  z-index: 2;
 }
 
 .app-header h1 {
@@ -34,7 +51,7 @@
 
 .app-header p {
   font-size: 11.5px;
-  color: #cbd5e1;
+  color: #e2e8f0;
 }
 
 /* Logo thật UTH x VNPT hiển thị đầy đủ, rõ nét */
@@ -70,7 +87,7 @@
   box-shadow: 0 0 10px rgba(0, 229, 160, 0.45);
 }
 
-/* ---------- Thẻ KPI: chữ rõ như cũ, viền neon nhẹ, không blur nặng ---------- */
+/* ---------- Thẻ KPI: chữ rõ như cũ, viền neon nhẹ ---------- */
 .kpi-card {
   backdrop-filter: none;
   background: linear-gradient(160deg, rgba(12, 28, 54, 0.94) 0%, rgba(7, 16, 33, 0.98) 100%);
@@ -136,10 +153,42 @@
   background: linear-gradient(180deg, #00e5a0, #0ea5e9) !important;
 }
 
-/* ---------- Bản đồ: viền phát sáng gọn, không phủ lớp xoay ---------- */
+/* ---------- Bản đồ: lưới + radar xoay NẰM DƯỚI marker/chữ (z-index 250) ---------- */
 .map-wrapper {
   border: 1px solid rgba(56, 189, 248, 0.45);
   box-shadow: 0 0 18px rgba(56, 189, 248, 0.15);
+}
+
+.map-wrapper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 240;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(0, 229, 160, 0.05) 1px, transparent 1px) 0 0 / 64px 64px,
+    linear-gradient(90deg, rgba(0, 229, 160, 0.05) 1px, transparent 1px) 0 0 / 64px 64px;
+}
+
+.map-wrapper::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 140%;
+  aspect-ratio: 1 / 1;
+  z-index: 250;
+  pointer-events: none;
+  border-radius: 50%;
+  will-change: transform;
+  background: conic-gradient(
+    from 0deg,
+    rgba(0, 229, 160, 0) 0deg,
+    rgba(0, 229, 160, 0) 325deg,
+    rgba(0, 229, 160, 0.07) 348deg,
+    rgba(0, 229, 160, 0.18) 360deg
+  );
+  animation: cyRadar 10s linear infinite;
 }
 
 .map-legend {
@@ -150,4 +199,10 @@
   background: rgba(6, 15, 30, 0.92) !important;
   color: #7dd3fc !important;
   border-color: rgba(56, 189, 248, 0.45) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-wrapper::after {
+    animation: none !important;
+  }
 }
