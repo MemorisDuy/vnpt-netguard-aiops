@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import MapContainer from "./components/Map/MapContainer";
+import HelpGuideModal from "./components/HelpGuideModal";
 import { mockDegradedClusters, mockStations } from "./data/mockStations";
 import * as apiService from "./services/api";
 import "./App.css";
@@ -312,6 +313,22 @@ function App() {
   const [dataSource, setDataSource] = useState("MOCK");
   const [preferMode, setPreferMode] = useState("AUTO"); // "AUTO" | "MOCK"
   const [loading, setLoading] = useState(true);
+  const [showHelpGuide, setShowHelpGuide] = useState(() => {
+    try {
+      return window.localStorage.getItem("netguard_help_seen") !== "1";
+    } catch {
+      return true;
+    }
+  });
+
+  const handleCloseHelpGuide = useCallback(() => {
+    setShowHelpGuide(false);
+    try {
+      window.localStorage.setItem("netguard_help_seen", "1");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   // 2. Khai báo các State quản lý bộ lọc đồng bộ giữa Sidebar và Bản đồ
   const [selectedRisk, setSelectedRisk] = useState("ALL");
@@ -701,6 +718,13 @@ function App() {
               >
                 Mẫu VNPT
               </button>
+              <button
+                type="button"
+                className="mode-btn"
+                onClick={() => setShowHelpGuide(true)}
+              >
+                Hướng dẫn sử dụng
+              </button>
             </div>
           </div>
 
@@ -765,6 +789,7 @@ function App() {
           />
         </main>
       </div>
+      <HelpGuideModal isOpen={showHelpGuide} onClose={handleCloseHelpGuide} />
     </div>
   );
 }
