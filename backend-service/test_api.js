@@ -493,6 +493,18 @@ async function runTests() {
             res22.body.data.recommendation === 'Fix từ xa',
             'GET /api/diagnosis/:cellName chan doan dung loi E-RAB khi ty le rot ket noi cao'
         );
+        assert(
+            res22.statusCode === 200 &&
+            res22.body.status === 'success' &&
+            res22.body.data.diagnosis === 'E-RAB' &&
+            res22.body.data.kpi.service_drop_all === 8.2 &&
+            res22.body.data.department === 'Phòng Vận hành' &&
+            res22.body.data.recommendation === 'Fix từ xa',
+            'GET /api/diagnosis/:cellName chan doan dung loi E-RAB khi ty le rot ket noi cao'
+        );
+
+        // ======================================================================
+        // KIỂM THỬ MODULE QUẠT PHỦ SÓNG 3 CÁNH ĐỊNH HƯỚNG (TÍNH NĂNG #6 - SECTORS)
 
         // ======================================================================
         // KIỂM THỬ MODULE QUẠT PHỦ SÓNG 3 CÁNH ĐỊNH HƯỚNG (TÍNH NĂNG #6 - SECTORS)
