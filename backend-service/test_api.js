@@ -493,6 +493,109 @@ async function runTests() {
             res22.body.data.recommendation === 'Fix từ xa',
             'GET /api/diagnosis/:cellName chan doan dung loi E-RAB khi ty le rot ket noi cao'
         );
+        
+        // ======================================================================
+        // KIỂM THỬ PHÁC ĐỒ XỬ LÝ VÀ GPS GOOGLE MAPS (TÍNH NĂNG #2a - TUẦN 7)
+        // Phụ trách: Võ Anh Thao - Backend Developer
+        // ======================================================================
+
+        // Kiểm tra phác đồ có từ 3 đến 4 bước xử lý hợp lệ
+        const isValidPlaybook = (steps) =>
+            Array.isArray(steps) &&
+            steps.length >= 3 &&
+            steps.length <= 4 &&
+            steps.every(
+                (step) =>
+                    typeof step === 'string' &&
+                    step.trim().length > 0
+            );
+
+        // Test #2a.1: Kiểm tra phác đồ xử lý lỗi RRC
+        // Kỳ vọng: Đi hiện trường, có các bước xử lý và thời gian 60 phút
+        assert(
+            res20.statusCode === 200 &&
+            res20.body.data?.action_mode === 'FIELD_DISPATCH' &&
+            isValidPlaybook(res20.body.data?.playbook_steps) &&
+            res20.body.data?.estimated_minutes === 60,
+            'Diagnosis tra ve phac do xu ly loi RRC hop le'
+        );
+
+        // Test #2a.2: Kiểm tra phác đồ xử lý lỗi S1
+        // Kỳ vọng: Đi hiện trường và thời gian xử lý 90 phút
+        assert(
+            res21.statusCode === 200 &&
+            res21.body.data?.action_mode === 'FIELD_DISPATCH' &&
+            isValidPlaybook(res21.body.data?.playbook_steps) &&
+            res21.body.data?.estimated_minutes === 90,
+            'Diagnosis tra ve phac do xu ly loi S1 hop le'
+        );
+
+        // Test #2a.3: Kiểm tra phác đồ xử lý lỗi E-RAB
+        // Kỳ vọng: Fix từ xa và thời gian xử lý 30 phút
+        assert(
+            res22.statusCode === 200 &&
+            res22.body.data?.action_mode === 'REMOTE_FIX' &&
+            isValidPlaybook(res22.body.data?.playbook_steps) &&
+            res22.body.data?.estimated_minutes === 30,
+            'Diagnosis tra ve phac do xu ly loi E-RAB hop le'
+        );
+
+        // Test #2a.4: Kiểm tra liên kết chỉ đường Google Maps
+        // Sử dụng tọa độ giả lập của Cell cần chẩn đoán
+        const resGoogleMaps = await requestDiagnosis([
+            {
+                ...createDiagnosisCell(11, true, ['A4_rrcfailure']),
+                latitude: '10.045',
+                longitude: '105.746'
+            },
+            createDiagnosisCell(12, false),
+            createDiagnosisCell(13, false)
+        ]);
+
+        assert(
+            resGoogleMaps.statusCode === 200 &&
+            resGoogleMaps.body.data?.google_maps_url ===
+                'https://www.google.com/maps/dir/?api=1&destination=10.045,105.746',
+            'Diagnosis tao dung lien ket chi duong Google Maps'
+        );
+
+        // Test #2a.5: Kiểm tra tọa độ GPS thiếu hoặc không hợp lệ
+        // Kỳ vọng: Không tạo đường dẫn Google Maps sai
+        const resInvalidGPS = await requestDiagnosis([
+            {
+                ...createDiagnosisCell(11, true, ['A4_rrcfailure']),
+                latitude: 100,
+                longitude: 200
+            },
+            createDiagnosisCell(12, false),
+            createDiagnosisCell(13, false)
+        ]);
+
+        assert(
+            resInvalidGPS.statusCode === 200 &&
+            resInvalidGPS.body.data?.google_maps_url === null &&
+            res20.body.data?.google_maps_url === null,
+            'Diagnosis xu ly an toan khi toa do GPS thieu hoac khong hop le'
+        );
+
+        // Test #2a.6: Kiểm tra trường hợp Cell bình thường
+        // Kỳ vọng: Không đề xuất phác đồ khi chưa xác định nguyên nhân lỗi
+        const resPlaybookNone = await requestDiagnosis([
+            createDiagnosisCell(11, false),
+            createDiagnosisCell(12, false),
+            createDiagnosisCell(13, false)
+        ]);
+
+        assert(
+            resPlaybookNone.statusCode === 200 &&
+            resPlaybookNone.body.data?.diagnosis === 'NONE' &&
+            resPlaybookNone.body.data?.action_mode === null &&
+            Array.isArray(resPlaybookNone.body.data?.playbook_steps) &&
+            resPlaybookNone.body.data.playbook_steps.length === 0 &&
+            resPlaybookNone.body.data?.estimated_minutes === null,
+            'Diagnosis khong de xuat phac do khi Cell binh thuong'
+        );
+
 
         // ======================================================================
         // KIỂM THỬ MODULE QUẠT PHỦ SÓNG 3 CÁNH ĐỊNH HƯỚNG (TÍNH NĂNG #6 - SECTORS)

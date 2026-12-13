@@ -240,7 +240,9 @@ GET /api/diagnosis/4G-CRA032M11-CTO
 5. Xác định các Cell có dữ liệu trong cùng khung giờ.
 6. Phân loại nguyên nhân theo thứ tự S1, RRC, E-RAB, NONE.
 7. Ánh xạ nhóm A1 sang phòng phụ trách.
-8. Trả về kết quả chẩn đoán và khuyến nghị bằng tiếng Việt.
+8. Xây dựng phác đồ xử lý và thời gian dự kiến theo nguyên nhân lỗi.
+9. Kiểm tra tọa độ Cell và tạo liên kết chỉ đường Google Maps.
+10. Trả về kết quả chẩn đoán, khuyến nghị và phác đồ xử lý bằng tiếng Việt.
 
 ### 7.4. Response HTTP 200
 
@@ -261,6 +263,16 @@ Ví dụ dữ liệu giả lập cho trường hợp RRC:
     "a1_rule_group": "A1_rule_vh",
     "department": "Phòng Vận hành",
     "recommendation": "Đi hiện trường",
+    "action_mode": "FIELD_DISPATCH",
+    "playbook_steps": [
+      "Kiểm tra cảnh báo RRC và KPI của Cell.",
+      "Kiểm tra ăng-ten, cáp kết nối và thiết bị RRU.",
+      "Đo kiểm chất lượng tín hiệu và vùng phủ.",
+      "Đối chiếu KPI sau khi xử lý."
+    ],
+    "estimated_minutes": 60,
+    "google_maps_url": "https://www.google.com/maps/dir/?api=1&destination=10.045,105.746",
+
     "reason": "Chỉ một Cell cùng trạm bị suy giảm và có cờ A4_rrcfailure. Nghi ngờ lỗi cục bộ tại hướng phát sóng của ăng-ten. Cần xác minh thiết bị và vùng phủ.",
     "total_cells": 3,
     "comparable_cells": 3,
@@ -319,6 +331,10 @@ Ví dụ dữ liệu giả lập cho trường hợp RRC:
 | data.a1_rule_group | string | Nhóm lỗi A1 |
 | data.department | string hoặc null | Phòng phụ trách |
 | data.recommendation | string hoặc null | Phương án xử lý |
+| data.action_mode | string hoặc null | REMOTE_FIX hoặc FIELD_DISPATCH |
+| data.playbook_steps | array | Danh sách các bước kiểm tra và xử lý |
+| data.estimated_minutes | integer hoặc null | Thời gian xử lý dự kiến tính bằng phút |
+| data.google_maps_url | string hoặc null | Liên kết chỉ đường Google Maps đến vị trí Cell |
 | data.reason | string | Lý do chẩn đoán bằng tiếng Việt |
 | data.total_cells | integer | Tổng số Cell cùng trạm |
 | data.comparable_cells | integer | Số Cell có dữ liệu hợp lệ cùng khung giờ |
@@ -342,6 +358,43 @@ và reason để phân biệt Cell bình thường với Cell suy giảm
 nhưng chưa xác định được nguyên nhân.
 
 department có thể là Phòng Vận hành, Phòng Kỹ thuật hoặc null.
+
+#### Phác đồ xử lý và liên kết GPS (Tính năng #2a - Tuần 7)
+
+Phụ trách phát triển: Võ Anh Thao.
+
+API Diagnosis được mở rộng để cung cấp phác đồ xử lý
+theo nguyên nhân lỗi đã được xác định từ cây chẩn đoán.
+
+| diagnosis | action_mode | estimated_minutes |
+|---|---|---:|
+| RRC | FIELD_DISPATCH | 60 |
+| S1 | FIELD_DISPATCH | 90 |
+| E-RAB | REMOTE_FIX | 30 |
+| NONE | null | null |
+
+Nguyên tắc xử lý:
+
+- RRC: Kiểm tra thiết bị, ăng-ten và vùng phủ tại hiện trường.
+- S1: Kiểm tra đường truyền và thiết bị chung của trạm.
+- E-RAB: Kiểm tra cấu hình và tài nguyên mạng từ xa.
+- Mỗi phác đồ gồm từ 3 đến 4 bước kiểm tra cụ thể.
+- Khi diagnosis là NONE, playbook_steps trả về mảng rỗng.
+- Thời gian xử lý là giá trị ước lượng phục vụ Prototype.
+- Tọa độ GPS được lấy từ bảng network_cells.
+- Khi tọa độ bị thiếu hoặc không hợp lệ, google_maps_url
+  trả về null.
+
+Định dạng liên kết Google Maps:
+
+`https://www.google.com/maps/dir/?api=1&destination=<lat>,<lng>`
+
+API chỉ đề xuất phương án xử lý, không trực tiếp thay đổi
+cấu hình hoặc điều khiển thiết bị mạng.
+
+Frontend sử dụng các trường phản hồi mới để hiển thị
+phác đồ xử lý, thời gian dự kiến và nút chỉ đường.
+
 
 ### 7.7. Mã lỗi HTTP
 
@@ -648,6 +701,10 @@ Xây dựng Panel chẩn đoán trong Đợt 3, hiển thị:
 - Lý do chẩn đoán bằng tiếng Việt.
 - Số Cell bị ảnh hưởng trên tổng số Cell cùng trạm.
 - Thời điểm cập nhật KPI.
+- Phương án xử lý từ xa hoặc đi hiện trường theo action_mode.
+- Danh sách các bước xử lý theo playbook_steps.
+- Thời gian xử lý dự kiến theo estimated_minutes.
+- Nút mở chỉ đường Google Maps theo google_maps_url.
 
 Khi complete_station_data là false, hiển thị thông tin
 chưa đủ dữ liệu so sánh phạm vi ảnh hưởng.

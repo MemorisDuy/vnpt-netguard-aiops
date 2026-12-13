@@ -38,6 +38,112 @@ const getDepartment = (group) => {
     return null;
 };
 
+
+/**
+ * ==============================================================================
+ * HÀM HỖ TRỢ 3: XÂY DỰNG PHÁC ĐỒ XỬ LÝ THEO NGUYÊN NHÂN LỖI
+ * ==============================================================================
+ * Tính năng #2a - Tuần 7
+ * Phụ trách phát triển: Võ Anh Thao (MSSV: 054205001770)
+ *
+ * - RRC: Kiểm tra thiết bị và vùng phủ tại hiện trường.
+ * - S1: Kiểm tra đường truyền và thiết bị tại trạm.
+ * - E-RAB: Kiểm tra cấu hình và tài nguyên mạng từ xa.
+ * - NONE: Chưa xác định được phương án xử lý.
+ *
+ * Thời gian xử lý chỉ mang tính ước lượng trong mô hình Prototype.
+ * API chỉ đề xuất phác đồ, không trực tiếp điều khiển thiết bị.
+ */
+const getPlaybook = (diagnosis) => {
+    switch (diagnosis) {
+        case 'RRC':
+            return {
+                action_mode: 'FIELD_DISPATCH',
+                playbook_steps: [
+                    'Kiểm tra cảnh báo RRC và KPI của Cell bị suy giảm.',
+                    'Kiểm tra tình trạng ăng-ten, cáp kết nối và thiết bị RRU tại hiện trường.',
+                    'Đo kiểm chất lượng tín hiệu và xác minh vùng phủ của Cell.',
+                    'Đối chiếu lại KPI sau khi xử lý và xác nhận kết quả.'
+                ],
+                estimated_minutes: 60
+            };
+
+        case 'S1':
+            return {
+                action_mode: 'FIELD_DISPATCH',
+                playbook_steps: [
+                    'Kiểm tra cảnh báo S1 của các Cell thuộc cùng trạm eNodeB.',
+                    'Kiểm tra kết nối truyền dẫn giữa eNodeB và mạng lõi.',
+                    'Kiểm tra thiết bị truyền dẫn, cáp quang và nguồn điện tại trạm.',
+                    'Xác minh trạng thái báo hiệu S1 và theo dõi KPI sau xử lý.'
+                ],
+                estimated_minutes: 90
+            };
+
+        case 'E-RAB':
+            return {
+                action_mode: 'REMOTE_FIX',
+                playbook_steps: [
+                    'Kiểm tra tỷ lệ rớt kết nối và bộ đếm E-RAB bất thường.',
+                    'Phân tích nhật ký kết nối và mức sử dụng tài nguyên mạng.',
+                    'Rà soát cấu hình E-RAB và đề xuất điều chỉnh nếu cần thiết.',
+                    'Theo dõi tỷ lệ rớt kết nối và đánh giá lại KPI.'
+                ],
+                estimated_minutes: 30
+            };
+
+        default:
+            return {
+                action_mode: null,
+                playbook_steps: [],
+                estimated_minutes: null
+            };
+    }
+};
+
+
+/**
+ * ==============================================================================
+ * HÀM HỖ TRỢ 4: TẠO LIÊN KẾT CHỈ ĐƯỜNG GOOGLE MAPS
+ * ==============================================================================
+ * Sử dụng tọa độ latitude và longitude của Cell trong network_cells.
+ * Chỉ tạo liên kết khi tọa độ tồn tại và nằm trong phạm vi hợp lệ.
+ * Không yêu cầu Google Maps API Key.
+ */
+const getGoogleMapsUrl = (latitude, longitude) => {
+    // Kiểm tra trường hợp dữ liệu tọa độ bị thiếu
+    if (
+        latitude === null ||
+        latitude === undefined ||
+        longitude === null ||
+        longitude === undefined ||
+        String(latitude).trim() === '' ||
+        String(longitude).trim() === ''
+    ) {
+        return null;
+    }
+
+    // Chuyển tọa độ từ PostgreSQL về kiểu số
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+
+    // Kiểm tra tính hợp lệ của vĩ độ và kinh độ
+    if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        lat < -90 ||
+        lat > 90 ||
+        lng < -180 ||
+        lng > 180
+    ) {
+        return null;
+    }
+
+    // Tạo đường dẫn chỉ đường đến vị trí của Cell
+    return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+};
+
+
 /**
  * ==============================================================================
  * HÀM XỬ LÝ 1: CHẨN ĐOÁN NGUYÊN NHÂN LỖI CELL (GET CELL DIAGNOSIS)
@@ -51,7 +157,9 @@ const getDepartment = (group) => {
  * - Kiểm tra phạm vi ảnh hưởng và các cờ nguyên nhân gốc A4.
  * - Phân loại nguyên nhân theo cây quyết định S1, RRC, E-RAB hoặc NONE.
  * - Phân công phòng phụ trách theo nhóm lỗi A1.
- * - Đề xuất phương án Fix từ xa hoặc Đi hiện trường.
+* - Đề xuất phương án Fix từ xa hoặc Đi hiện trường.
+ * - Xây dựng phác đồ xử lý và thời gian dự kiến theo nguyên nhân lỗi.
+ * - Tạo liên kết chỉ đường Google Maps từ tọa độ của Cell.
  *
  * Lưu ý:
  * - Kết quả chỉ là chẩn đoán đề xuất, không khẳng định lỗi vật lý.
@@ -87,6 +195,8 @@ const getCellDiagnosis = async (req, res) => {
                 c.enodeb_id,
                 c.cell_id,
                 c.province_code,
+                c.latitude,
+                c.longitude,
                 k.cssr,
                 k.service_drop_all,
                 k.traffic_gb,
@@ -269,9 +379,24 @@ const getCellDiagnosis = async (req, res) => {
             department = null;
         }
 
+
+        // ======================================================================
+        // PHÁC ĐỒ XỬ LÝ VÀ LIÊN KẾT GPS GOOGLE MAPS (TÍNH NĂNG #2a - TUẦN 7)
+        // ======================================================================
+
+        // Xây dựng phác đồ dựa trên kết quả của cây chẩn đoán
+        const playbook = getPlaybook(diagnosis);
+
+        // Tạo liên kết chỉ đường đến vị trí Cell cần chẩn đoán
+        const googleMapsUrl = getGoogleMapsUrl(
+            targetCell.latitude,
+            targetCell.longitude
+        );
+
         // Phản hồi kết quả chẩn đoán về cho Frontend
         return res.status(200).json({
             status: 'success',
+
             message: 'Chẩn đoán nguyên nhân lỗi Cell thành công',
             data: {
                 cell_name: targetCell.cell_name,
@@ -285,6 +410,10 @@ const getCellDiagnosis = async (req, res) => {
                 department: department,
                 recommendation: recommendation,
                 reason: reason,
+                action_mode: playbook.action_mode,
+                playbook_steps: playbook.playbook_steps,
+                estimated_minutes: playbook.estimated_minutes,
+                google_maps_url: googleMapsUrl,
                 total_cells: totalCells,
                 comparable_cells: comparableCells.length,
                 affected_cells: affectedCount,
