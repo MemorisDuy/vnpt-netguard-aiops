@@ -43,6 +43,8 @@ Kết quả cho thấy mô hình **LSTM** vượt trội rõ rệt so với XGBo
   2. Chạy song song `XGBoost A1` và `LSTM A4` để tính xác suất `a1_xgb_probability`, `a4_lstm_probability`.
   3. Đối chiếu 5 luật A1 trả về `a1_rule_group` (`A1_rule_vh`, `A1_rule_kt`, `NORMAL`) và `triggered_anomalies` để tích hợp đồng bộ với AI Gateway của `backend-service`.
 
+---
+
 ## 5. Thiết kế khả năng giải thích mô hình (Explainable AI – XAI)
 
 ### 5.1. Mục tiêu
@@ -129,55 +131,106 @@ Các kịch bản cần được diễn giải như giả định mô phỏng, k
 
 ---
 
-## 7. Thiết kế dự báo thời gian chạm ngưỡng (Time-to-Breach)
+## 7. Time-to-Breach – Dự báo thời gian KPI chạm ngưỡng cảnh báo
 
 ### 7.1. Mục tiêu
 
-Bổ sung khả năng ước lượng thời gian còn lại trước khi KPI của một Cell chạm ngưỡng cảnh báo, giúp đội ngũ vận hành có thêm thời gian chủ động kiểm tra và xử lý.
+Time-to-Breach là chức năng ước lượng khoảng thời gian còn lại trước khi các chỉ số KPI mạng di động chạm ngưỡng cảnh báo.
 
-Khác với mô hình A1/A4 tập trung phân loại trạng thái rủi ro, Time-to-Breach tập trung trả lời câu hỏi: KPI có thể chạm ngưỡng sau bao nhiêu giờ nếu xu hướng hiện tại tiếp tục?
+Chức năng sử dụng dữ liệu KPI lịch sử trong 12 giờ gần nhất để phân tích xu hướng biến động, từ đó:
+- Ước lượng thời gian KPI chạm ngưỡng cảnh báo.
+- Dự báo giá trị KPI tại hai thời điểm T+1h và T+3h.
+- Phân loại mức độ rủi ro thành `CRITICAL`, `WARNING` hoặc `SAFE`.
+
+Các KPI được theo dõi:
+- CSSR (Call Setup Success Rate).
+- Service Drop (Tỷ lệ rớt cuộc gọi).
 
 ### 7.2. Phương pháp ước lượng
 
-- Sử dụng dữ liệu lịch sử KPI trong 12 giờ gần nhất.
-- Áp dụng phương pháp hồi quy tuyến tính bằng numpy.polyfit() để xác định xu hướng thay đổi theo thời gian.
-- Tính độ dốc (slope) của từng KPI.
+Hệ thống sử dụng hồi quy tuyến tính (`Linear Regression`) trên dữ liệu KPI lịch sử để xác định xu hướng biến động.
+
+Quy trình xử lý:
+- Lấy dữ liệu KPI trong 12 giờ gần nhất.
+- Tính độ dốc (slope) của từng KPI từ dữ liệu lịch sử.
 - Ước lượng thời gian từ giá trị hiện tại đến ngưỡng cảnh báo tương ứng.
-- Đánh giá độ phù hợp của đường xu hướng bằng hệ số xác định R².
+- Dự báo giá trị KPI tại hai thời điểm T+1h và T+3h dựa trên xu hướng tuyến tính.
+- Đánh giá độ phù hợp của đường hồi quy thông qua hệ số R².
 
-Hai KPI được theo dõi:
+Công thức dự báo:
 
-- `cssr`: dự báo khi KPI có xu hướng giảm về ngưỡng cảnh báo.
-- `service_drop_all`: dự báo khi KPI có xu hướng tăng đến ngưỡng cảnh báo.
+\[
+\hat{y}_{t+h}=y_t+\beta h
+\]
 
-Ngưỡng được xác định theo mức traffic và bộ quy tắc A1 đang sử dụng trong API.
+Trong đó:
+- \(y_t\): Giá trị KPI gần nhất.
+- \(\beta\): Độ dốc của đường hồi quy tuyến tính.
+- \(h\): Khoảng thời gian dự báo (1 giờ hoặc 3 giờ).
+- \(\hat{y}_{t+h}\): Giá trị KPI dự báo tại thời điểm tương lai.
+
+Điều kiện xác định xu hướng:
+- CSSR chỉ được dự báo thời gian chạm ngưỡng khi đang có xu hướng giảm.
+- Service Drop chỉ được dự báo thời gian chạm ngưỡng khi đang có xu hướng tăng.
+- Ngưỡng cảnh báo được xác định dựa trên lưu lượng traffic và các quy tắc A1 đang sử dụng trong hệ thống.
 
 ### 7.3. API đã triển khai
 
-**Endpoint:** `POST /predict/time-to-breach`
+Endpoint: `POST /predict/time-to-breach`
 
-Đầu vào:
-- `traffic_gb`: lưu lượng traffic của Cell.
-- `history_12h`: danh sách dữ liệu lịch sử gồm `sta_datetime`, `cssr`, `service_drop_all`.
+API nhận dữ liệu lịch sử KPI và lưu lượng traffic, sau đó trả về kết quả ước lượng thời gian chạm ngưỡng cùng các giá trị KPI dự báo.
 
-Đầu ra:
+Các trường dữ liệu trả về:
 
-| Trường | Ý nghĩa |
+| Trường | Mô tả |
 |---|---|
 | `status` | Trạng thái xử lý API |
-| `hours_to_breach` | Số giờ ước lượng đến khi KPI chạm ngưỡng |
-| `kpi` | KPI được dự báo chạm ngưỡng |
-| `breach_at` | Thời điểm dự kiến chạm ngưỡng |
-| `confidence` | R², thể hiện mức độ phù hợp của đường xu hướng |
+| `hours_to_breach` | Số giờ ước lượng còn lại trước khi KPI chạm ngưỡng |
+| `kpi` | KPI được dự báo sẽ chạm ngưỡng |
+| `breach_at` | Thời điểm ước lượng KPI chạm ngưỡng |
+| `confidence` | Hệ số đánh giá độ phù hợp của xu hướng hồi quy (R²) |
+| `t_plus_1h` | Giá trị CSSR và Service Drop dự báo sau 1 giờ |
+| `t_plus_3h` | Giá trị CSSR và Service Drop dự báo sau 3 giờ |
+| `severity` | Mức độ rủi ro: `CRITICAL`, `WARNING` hoặc `SAFE` |
 
-Nếu dữ liệu không đủ, KPI ổn định hoặc không có xu hướng tiến đến ngưỡng cảnh báo, API trả về `null` cho các trường dự báo và `confidence = 0.0`.
+Cấu trúc hai trường dự báo:
+- `t_plus_1h`: Bao gồm `cssr` và `service_drop_all` tại thời điểm sau 1 giờ.
+- `t_plus_3h`: Bao gồm `cssr` và `service_drop_all` tại thời điểm sau 3 giờ.
 
-Nếu KPI đã vượt ngưỡng, `hours_to_breach` được trả về bằng 0.
+Quy tắc phân loại mức độ rủi ro (`severity`):
+
+| Mức độ | Điều kiện |
+|---|---|
+| `CRITICAL` | Thời gian chạm ngưỡng ≤ 2 giờ |
+| `WARNING` | Thời gian chạm ngưỡng > 2 giờ và ≤ 6 giờ |
+| `SAFE` | Không dự báo chạm ngưỡng trong vòng 6 giờ |
+
+API duy trì các trường kết quả cũ và bổ sung các trường mới để đảm bảo Backend Gateway có thể tích hợp theo response schema v2.
+
+Lưu ý:
+- Nếu không đủ dữ liệu để hồi quy hoặc KPI ổn định/không có xu hướng tiến đến ngưỡng, các trường `hours_to_breach`, `kpi`, `breach_at` có thể là `null`; `confidence` bằng 0.0 khi không tính được R².
+- Trong trường hợp lịch sử ngắn hoặc KPI ổn định, `t_plus_1h` và `t_plus_3h` vẫn trả về giá trị KPI gần nhất khi có dữ liệu hợp lệ.
+- Nếu KPI đã chạm hoặc vượt ngưỡng, `hours_to_breach` bằng 0.
 
 ### 7.4. Lưu ý và giới hạn
 
-- Kết quả là ước lượng dựa trên xu hướng tuyến tính trong dữ liệu lịch sử, không phải thời điểm sự cố chắc chắn xảy ra.
-- R² phản ánh độ phù hợp của đường hồi quy, không phải xác suất KPI sẽ chạm ngưỡng.
-- Dự báo có thể không chính xác nếu KPI thay đổi đột ngột hoặc chịu ảnh hưởng bởi các yếu tố bên ngoài.
-- Ngưỡng cảnh báo cần thống nhất với bộ quy tắc A1 được sử dụng trong hệ thống.
-- Dữ liệu đầu vào cần có tối thiểu ba mốc thời gian hợp lệ và đủ điều kiện để tính xu hướng.
+- Kết quả là ước lượng dựa trên xu hướng tuyến tính, không phải thời điểm sự cố chắc chắn xảy ra.
+- R² phản ánh mức độ phù hợp của đường hồi quy với dữ liệu lịch sử, không phải xác suất xảy ra sự cố.
+- Kết quả có thể sai lệch khi KPI biến động đột ngột hoặc chịu ảnh hưởng từ các yếu tố bên ngoài.
+- Ngưỡng cảnh báo được đồng bộ với các quy tắc A1 đang sử dụng trong hệ thống.
+- Khi lịch sử có ít hơn ba mốc thời gian hợp lệ, hệ thống sử dụng giá trị KPI gần nhất để tạo dự báo T+1h và T+3h, nhưng không kết luận thời gian chạm ngưỡng từ xu hướng hồi quy.
+- Khi KPI không có biến động, hệ số góc bằng 0 và giá trị dự báo được giữ nguyên.
+- Nếu KPI đã chạm hoặc vượt ngưỡng cảnh báo, thời gian chạm ngưỡng được xác định bằng 0 giờ.
+- Phân loại `severity` dựa trên thời gian chạm ngưỡng ước lượng; `SAFE` không đồng nghĩa với việc mạng chắc chắn không xảy ra sự cố.
+
+### 7.5. Hợp đồng API v2 và tích hợp Backend Gateway
+
+API `POST /predict/time-to-breach` được nâng cấp response schema v2 để cung cấp thêm thông tin dự báo và mức độ rủi ro.
+
+Các thay đổi chính:
+- Duy trì các trường kết quả hiện có để hạn chế ảnh hưởng đến luồng tích hợp cũ.
+- Bổ sung `t_plus_1h` và `t_plus_3h` để Backend Gateway nhận giá trị KPI dự báo.
+- Bổ sung `severity` để Backend Gateway phân loại và hiển thị mức độ cảnh báo.
+- Chuẩn hóa cấu trúc phản hồi thông qua `TimeToBreachOutput`.
+
+Response schema v2 phục vụ tích hợp giữa `ai-service` và Backend Gateway trong giai đoạn tiếp theo.

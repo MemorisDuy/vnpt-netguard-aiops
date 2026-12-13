@@ -48,8 +48,9 @@ artifacts = {}
 
 
 # ==============================================================================
-# 2. KIẾN TRÚC LSTM
-# Phải đồng nhất với kiến trúc trong train_dl_model.py
+# 2. KIẾN TRÚC CÁC MÔ HÌNH LSTM
+# LSTMClassifier khớp với train_dl_model.py.
+# VnptLSTMClassifier khớp với train_vnpt_models.py.
 # ==============================================================================
 
 class LSTMClassifier(nn.Module):
@@ -86,7 +87,7 @@ class VnptLSTMClassifier(nn.Module):
         self.output = nn.Linear(hidden_size, 1)
 
     def forward(self, x):
-        # Lấy trạng thái ẩn ở bước thời gian cuối cùng (giờ thứ 12) để dự báo bất thường A4
+        # Lấy đầu ra tại bước thời gian cuối của chuỗi 12 giờ để dự báo bất thường A4.
         sequence, _ = self.lstm(x)
         return self.output(self.dropout(sequence[:, -1, :])).squeeze(1)
 
@@ -140,7 +141,7 @@ async def lifespan(_: FastAPI):
 
     artifacts["dl_model"] = dl_model
 
-    # Nạp thêm bộ model kép VNPT NET (XGBoost A1 + LSTM A4) nếu đã huấn luyện
+    # Chỉ nạp model VNPT khi cả hai file trọng số XGBoost A1 và LSTM A4 đều tồn tại.
     if VNPT_XGB_A1_FILE.is_file() and VNPT_LSTM_A4_FILE.is_file():
         artifacts["vnpt_xgb_a1"] = joblib.load(VNPT_XGB_A1_FILE)
         # weights_only=False vì checkpoint lưu kèm bộ chuẩn hóa imputer và scaler của scikit-learn
@@ -371,12 +372,12 @@ def predict_dl(data: SequenceInput):
 # ==============================================================================
 # 11. API DỰ BÁO CELL 4G LTE CHUẨN VNPT NET (XGBOOST A1 + LSTM A4)
 # POST /predict/vnpt-cell
-# Ghi chú cho Như:
-# - Endpoint này nhận 6 chỉ số KPI hiện tại của Cell và mảng lịch sử 12 giờ (nếu có)
-#   từ Backend Gateway (POST /api/analytics/predict-cell).
-# - Bước 1: Đưa vào XGBoost A1 (dùng imputer điền các cột counter chưa truyền).
-# - Bước 2: Đưa chuỗi 12 giờ vào LSTM A4 (imputer -> scaler -> tensor 1x12x26).
-# - Bước 3: Đối chiếu thêm 5 luật A1 của VNPT để phân nhóm Phòng Vận hành / Kỹ thuật.
+# Luồng xử lý:
+# - Nhận 6 chỉ số KPI hiện tại và lịch sử dữ liệu 12 giờ (nếu có) từ Backend Gateway.
+# - XGBoost A1 dự báo nguy cơ từ KPI hiện tại; imputer xử lý các feature còn thiếu.
+# - LSTM A4 phân tích chuỗi 12 giờ sau khi imputer và scaler chuẩn hóa dữ liệu.
+# - Nếu lịch sử chưa đủ 12 mẫu, API bổ sung bằng cách lặp lại dữ liệu hiện tại.
+# - Kết hợp kết quả hai model với 5 luật A1 để xác định trạng thái rủi ro của Cell.
 # ==============================================================================
 
 class VnptCellInput(BaseModel):
@@ -388,23 +389,6 @@ class VnptCellInput(BaseModel):
     user_dl_avg_thput: float = Field(default=40.0, ge=0, allow_inf_nan=False)
     user_dl_avg_thput_percent_hour: float = Field(default=100.0, ge=0, allow_inf_nan=False)
     history_12h: list[dict] = Field(default_factory=list)
-
-
-class TimeToBreachHistoryPoint(BaseModel):
-    sta_datetime: datetime
-    cssr: float = Field(ge=0, le=100, allow_inf_nan=False)
-    service_drop_all: float = Field(
-        ge=0,
-        le=100,
-        allow_inf_nan=False,
-    )
-
-
-class TimeToBreachInput(BaseModel):
-    traffic_gb: float = Field(ge=0, allow_inf_nan=False)
-    history_12h: list[TimeToBreachHistoryPoint] = Field(
-        default_factory=list
-    )
 
 
 def _evaluate_vnpt_a1_rules(kpi: VnptCellInput) -> tuple[bool, str, list[dict]]:
@@ -438,11 +422,19 @@ def _evaluate_vnpt_a1_rules(kpi: VnptCellInput) -> tuple[bool, str, list[dict]]:
     return len(anomalies) > 0, group, anomalies
 
 
-def _build_vnpt_feature_vector(record: dict, feature_names: list[str]) -> np.ndarray:
-    """Chuyển dict KPI thành vector đúng thứ tự cột features; cột thiếu để NaN cho imputer xử lý."""
-    return np.array(
-        [float(record[col]) if col in record and record[col] is not None else np.nan for col in feature_names],
-        dtype=np.float32,
+def _build_vnpt_feature_vector(
+    record: dict,
+    feature_names: list[str],
+) -> pd.DataFrame:
+    """Chuyển dữ liệu KPI/counter thành DataFrame theo đúng thứ tự feature của model."""
+    return pd.DataFrame(
+        [[
+            float(record[col])
+            if col in record and record[col] is not None
+            else np.nan
+            for col in feature_names
+        ]],
+        columns=feature_names,
     )
 
 
@@ -462,29 +454,40 @@ def predict_vnpt_cell(kpi: VnptCellInput):
     current_dict = kpi.model_dump(exclude={"cell_name", "history_12h"})
 
     # 1. Dự báo Tầng 1 (A1) bằng XGBoost
-    xgb_vec = _build_vnpt_feature_vector(current_dict, xgb_bundle["features"]).reshape(1, -1)
+    xgb_vec = _build_vnpt_feature_vector(
+        current_dict,
+        xgb_bundle["features"],
+    )
     xgb_imputed = xgb_bundle["imputer"].transform(xgb_vec)
-    a1_prob = float(xgb_bundle["model"].predict_proba(xgb_imputed)[0, 1])
+    a1_prob = float(
+        xgb_bundle["model"].predict_proba(xgb_imputed)[0, 1]
+    )
 
     # 2. Dự báo chuỗi Tầng 2 (A4) bằng LSTM trên cửa sổ 12 giờ
     window = int(lstm_bundle["window"])
-    # Nếu history_12h truyền lên ít hơn 12 giờ thì lặp bản ghi hiện tại để đủ kích thước (12, 26)
+
     history_rows = list(kpi.history_12h[-window:])
     while len(history_rows) < window:
         history_rows.insert(0, current_dict)
 
-    seq_matrix = np.stack(
-        [_build_vnpt_feature_vector(row, lstm_bundle["features"]) for row in history_rows],
-        axis=0,
-    )
+    seq_frames = [
+        _build_vnpt_feature_vector(row, lstm_bundle["features"])
+        for row in history_rows
+    ]
+
+    seq_matrix = pd.concat(seq_frames, ignore_index=True)
+
     seq_imputed = lstm_bundle["imputer"].transform(seq_matrix)
-    seq_scaled = lstm_bundle["scaler"].transform(seq_imputed).astype(np.float32)
+    seq_scaled = lstm_bundle["scaler"].transform(
+        seq_imputed
+    ).astype(np.float32)
+
     seq_tensor = torch.from_numpy(seq_scaled).unsqueeze(0).to(DEVICE)
 
     with torch.no_grad():
         a4_prob = float(torch.sigmoid(lstm_bundle["model"](seq_tensor)).item())
 
-    # 3. Tổng hợp xác suất và kết luận trạng thái cho NOC
+    # 3. Kết hợp xác suất hai model và luật A1 để xác định trạng thái rủi ro của Cell.
     combined_prob = max(a1_prob, a4_prob) if rule_anomaly else (0.7 * a1_prob + 0.3 * a4_prob)
     is_anomaly = bool(rule_anomaly or a1_prob >= xgb_bundle["threshold"] or a4_prob >= lstm_bundle["threshold"])
     risk_level = "HIGH" if is_anomaly else ("MEDIUM" if combined_prob >= 0.35 else "LOW")
@@ -504,12 +507,56 @@ def predict_vnpt_cell(kpi: VnptCellInput):
 
 
 # ==============================================================================
+# 12. API TIME-TO-BREACH
 # POST /predict/time-to-breach
-# Ước lượng thời gian KPI chạm ngưỡng từ dữ liệu 12 giờ gần nhất.
+# - Sử dụng lịch sử KPI gần nhất để ước lượng xu hướng CSSR và Service Drop.
+# - Dùng xu hướng hồi quy tuyến tính để dự báo KPI tại T+1h và T+3h.
+# - Ước lượng thời gian KPI chạm ngưỡng cảnh báo theo lưu lượng traffic.
+# - Phân loại mức độ rủi ro: CRITICAL, WARNING hoặc SAFE.
+# - Trả về thời gian dự kiến chạm ngưỡng, KPI liên quan và độ tin cậy xu hướng.
 # ==============================================================================
 
-@app.post("/predict/time-to-breach")
-def predict_time_to_breach(data: TimeToBreachInput):
+class TimeToBreachHistoryPoint(BaseModel):
+    sta_datetime: datetime
+    cssr: float = Field(ge=0, le=100, allow_inf_nan=False)
+    service_drop_all: float = Field(
+        ge=0,
+        le=100,
+        allow_inf_nan=False,
+    )
+
+
+class TimeToBreachInput(BaseModel):
+    traffic_gb: float = Field(ge=0, allow_inf_nan=False)
+    history_12h: list[TimeToBreachHistoryPoint] = Field(
+        default_factory=list
+    )
+
+
+class TimeToBreachForecast(BaseModel):
+    cssr: float | None
+    service_drop_all: float | None
+
+
+class TimeToBreachOutput(BaseModel):
+    status: str
+    hours_to_breach: float | None
+    kpi: str | None
+    breach_at: str | None
+    confidence: float
+    t_plus_1h: TimeToBreachForecast
+    t_plus_3h: TimeToBreachForecast
+    severity: str
+
+
+@app.post(
+    "/predict/time-to-breach",
+    response_model=TimeToBreachOutput,
+)
+def predict_time_to_breach(
+    data: TimeToBreachInput,
+) -> TimeToBreachOutput:
+    # Chuyển lịch sử KPI sang dạng dữ liệu để hàm dự báo xử lý.
     result = estimate_time_to_breach(
         history=[
             point.model_dump()
@@ -518,14 +565,15 @@ def predict_time_to_breach(data: TimeToBreachInput):
         traffic_gb=data.traffic_gb,
     )
 
-    return {
-        "status": "success",
+    # Chuẩn hóa kết quả theo response schema v2 của API.
+    return TimeToBreachOutput(
+        status="success",
         **result,
-    }
+    )
 
 
 # ==============================================================================
-# 12. CHẠY SERVER
+# 13. CHẠY SERVER
 # ==============================================================================
 
 if __name__ == "__main__":
