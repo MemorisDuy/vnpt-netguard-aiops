@@ -696,11 +696,26 @@ function App() {
       <div className="app-content">
         <header className="app-header">
           <div className="header-top-row">
-            <div>
-              <h1>VNPT NetGuard AIOps — Trung tâm Giám sát Web GIS</h1>
-              <p>
-                Hệ thống dự báo sớm nguy cơ suy giảm chất lượng mạng viễn thông 4G LTE (Mô hình 1 Trạm - 3 Cell)
-              </p>
+            <div className="header-brand-group">
+              <div className="brand-logos-pill" title="Học kỳ Doanh nghiệp UTH x VNPT NET">
+                <img
+                  src="/logos/Logo_UTH.png"
+                  alt="Logo UTH"
+                  className="brand-logo-img brand-logo-uth"
+                />
+                <span className="brand-divider">×</span>
+                <img
+                  src="/logos/logo-vnpt-2.png"
+                  alt="Logo VNPT"
+                  className="brand-logo-img brand-logo-vnpt"
+                />
+              </div>
+              <div>
+                <h1>VNPT NetGuard AIOps — Trung tâm Giám sát Web GIS</h1>
+                <p>
+                  Hệ thống dự báo sớm nguy cơ suy giảm chất lượng mạng viễn thông 4G LTE (Mô hình 1 Trạm - 3 Cell)
+                </p>
+              </div>
             </div>
 
             <div className="header-mode-switch">
