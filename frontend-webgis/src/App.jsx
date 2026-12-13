@@ -8,9 +8,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import MapContainer from "./components/Map/MapContainer";
 import HelpGuideModal from "./components/HelpGuideModal";
+import { BootSequence, MatrixRain, LiveFeedTicker } from "./components/CyberFx";
 import { mockDegradedClusters, mockStations } from "./data/mockStations";
 import * as apiService from "./services/api";
 import "./App.css";
+import "./cyber-theme.css";
 
 // Danh sách tọa độ tâm của các tỉnh miền Nam để di chuyển nhanh bản đồ
 const REGION_PRESETS = [
@@ -695,6 +697,7 @@ function App() {
       {/* Cột phải: NOC Header + Thanh thống kê nhanh + Bản đồ Web GIS */}
       <div className="app-content">
         <header className="app-header">
+          <MatrixRain />
           <div className="header-top-row">
             <div className="header-brand-group">
               <div className="brand-logos-pill" title="Học kỳ Doanh nghiệp UTH x VNPT NET">
@@ -782,6 +785,7 @@ function App() {
             <span className="telemetry-item">
               SECTORS ONLINE: {kpiSummary.totalCells}/{kpiSummary.totalCells}
             </span>
+            <LiveFeedTicker />
           </div>
         </header>
 
@@ -805,6 +809,7 @@ function App() {
         </main>
       </div>
       <HelpGuideModal isOpen={showHelpGuide} onClose={handleCloseHelpGuide} />
+      <BootSequence />
     </div>
   );
 }

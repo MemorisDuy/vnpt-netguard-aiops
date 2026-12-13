@@ -1,0 +1,323 @@
+/* ==============================================================================
+ * CYBER-NOC THEME: LỚP PHỦ GIAO DIỆN KIỂU HỆ THỐNG AN NINH MẠNG
+ * Nạp SAU App.css / Sidebar.css / MapContainer.css nên chỉ cần ghi đè nhẹ.
+ * Tuyệt đối không đổi bố cục, dữ liệu hay hành vi: chỉ màu, viền, phát sáng, hiệu ứng.
+ * ============================================================================== */
+
+:root {
+  --cy-green: #00e5a0;
+  --cy-cyan: #38bdf8;
+  --cy-red: #ff3b5c;
+  --cy-amber: #fbbf24;
+  --cy-bg: #03080f;
+  --cy-mono: "Consolas", "Courier New", monospace;
+}
+
+@keyframes cyFlowText {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes cyGlitch {
+  0%, 92%, 100% {
+    transform: translate(0, 0);
+    text-shadow: 0 0 10px rgba(0, 229, 160, 0.45);
+  }
+  93% {
+    transform: translate(-2px, 0);
+    text-shadow: 2px 0 rgba(255, 59, 92, 0.85), -2px 0 rgba(56, 189, 248, 0.85);
+  }
+  95% {
+    transform: translate(2px, 1px);
+    text-shadow: -2px 0 rgba(255, 59, 92, 0.85), 2px 0 rgba(56, 189, 248, 0.85);
+  }
+  97% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes cyRadar {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes cyBorderPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 rgba(255, 59, 92, 0), inset 0 0 0 rgba(255, 59, 92, 0);
+  }
+  50% {
+    box-shadow: 0 0 14px rgba(255, 59, 92, 0.35), inset 0 0 10px rgba(255, 59, 92, 0.08);
+  }
+}
+
+/* ---------- Nền tổng, đường quét CRT và vignette ---------- */
+.app {
+  background:
+    radial-gradient(circle at 15% 0%, rgba(0, 229, 160, 0.08) 0%, transparent 40%),
+    radial-gradient(circle at 85% 100%, rgba(56, 189, 248, 0.1) 0%, transparent 45%),
+    var(--cy-bg);
+}
+
+.app::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0px, rgba(0, 0, 0, 0.16) 1px, transparent 1px, transparent 3px),
+    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.5) 100%);
+  mix-blend-mode: multiply;
+}
+
+/* ---------- Header ---------- */
+.app-header {
+  border-bottom: 1px solid rgba(0, 229, 160, 0.45);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(0, 229, 160, 0.4), inset 0 -1px 0 rgba(0, 229, 160, 0.18);
+}
+
+.app-header > *:not(.matrix-rain-canvas) {
+  position: relative;
+  z-index: 2;
+}
+
+.app-header h1 {
+  font-family: var(--cy-mono);
+  font-size: 17px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  background: linear-gradient(90deg, #00e5a0, #38bdf8, #a7f3d0, #00e5a0);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: cyFlowText 6s linear infinite, cyGlitch 7s steps(1) infinite;
+  display: inline-block;
+}
+
+.app-header h1::after {
+  content: "_";
+  -webkit-text-fill-color: #00e5a0;
+  animation: bootBlink 1s steps(1) infinite;
+}
+
+.app-header p {
+  font-family: var(--cy-mono);
+  font-size: 11px;
+  color: rgba(167, 243, 208, 0.8);
+}
+
+.app-header p::before {
+  content: "> ";
+  color: var(--cy-green);
+}
+
+/* Logo thật UTH x VNPT to rõ hơn */
+.brand-logos-pill {
+  gap: 10px;
+  padding: 5px 12px;
+  background: linear-gradient(180deg, #ffffff 0%, #e8f3ff 100%);
+  border: 1px solid rgba(0, 229, 160, 0.85);
+  box-shadow: 0 0 18px rgba(0, 229, 160, 0.45), 0 0 34px rgba(56, 189, 248, 0.25);
+}
+
+.brand-logo-uth {
+  height: 34px;
+}
+
+.brand-logo-vnpt {
+  height: 40px;
+}
+
+.brand-divider {
+  color: #0b5ea8;
+  font-size: 15px;
+}
+
+/* Nút chuyển chế độ kiểu terminal */
+.header-mode-switch {
+  border-color: rgba(0, 229, 160, 0.5);
+  box-shadow: 0 0 12px rgba(0, 229, 160, 0.18), inset 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.mode-btn {
+  font-family: var(--cy-mono);
+  letter-spacing: 0.3px;
+}
+
+.mode-btn.active {
+  background: linear-gradient(135deg, #00a572, #00e5a0);
+  color: #02130d;
+  box-shadow: 0 0 14px rgba(0, 229, 160, 0.65);
+}
+
+/* ---------- Thẻ KPI ---------- */
+.kpi-card {
+  border-color: rgba(0, 229, 160, 0.3);
+  border-top-color: rgba(0, 229, 160, 0.6);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+
+.kpi-card-value {
+  font-family: var(--cy-mono);
+  text-shadow: 0 0 12px currentColor;
+}
+
+.kpi-card-label {
+  font-family: var(--cy-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+/* ---------- Dải telemetry ---------- */
+.noc-telemetry-bar {
+  color: #6ee7b7;
+  border-top-color: rgba(0, 229, 160, 0.3);
+}
+
+/* ---------- Sidebar ---------- */
+.sidebar-container {
+  background:
+    linear-gradient(180deg, rgba(0, 229, 160, 0.04) 0%, transparent 18%),
+    #040a14 !important;
+  border-right: 1px solid rgba(0, 229, 160, 0.4) !important;
+  box-shadow: 4px 0 24px rgba(0, 229, 160, 0.08);
+}
+
+.sidebar-brand-badge {
+  font-size: 0 !important;
+  width: 40px;
+  height: 40px;
+  padding: 0 !important;
+  background: #ffffff url("/logos/logo-vnpt-2.png") center / 78% no-repeat !important;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 229, 160, 0.8);
+  box-shadow: 0 0 14px rgba(0, 229, 160, 0.5);
+}
+
+.sidebar-title {
+  font-family: var(--cy-mono);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--cy-green) !important;
+  text-shadow: 0 0 10px rgba(0, 229, 160, 0.6);
+}
+
+.sidebar-subtitle,
+.sidebar-counter-row {
+  font-family: var(--cy-mono);
+}
+
+.sidebar-search-input:focus {
+  border-color: var(--cy-green) !important;
+  box-shadow: 0 0 0 2px rgba(0, 229, 160, 0.25), 0 0 14px rgba(0, 229, 160, 0.3) !important;
+}
+
+.sidebar-tab-btn.active,
+.prov-btn.active,
+.filter-btn.active {
+  box-shadow: 0 0 14px rgba(0, 229, 160, 0.5) !important;
+}
+
+.station-card,
+.cluster-card,
+.priority-card {
+  position: relative;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.station-card:hover,
+.cluster-card:hover,
+.priority-card:hover {
+  transform: translateX(3px);
+  border-color: rgba(0, 229, 160, 0.7) !important;
+  box-shadow: 0 0 16px rgba(0, 229, 160, 0.28);
+}
+
+.station-card.selected,
+.cluster-card.selected {
+  animation: cyBorderPulse 2.2s ease-in-out infinite;
+}
+
+.sidebar-scroll-body::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #00e5a0, #0ea5e9) !important;
+}
+
+/* ---------- Bản đồ: lưới tactical + quét radar ---------- */
+.map-wrapper {
+  border: 1px solid rgba(0, 229, 160, 0.5);
+  box-shadow: 0 0 24px rgba(0, 229, 160, 0.18), inset 0 0 40px rgba(0, 0, 0, 0.5);
+}
+
+.map-wrapper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 410;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(0, 229, 160, 0.07) 1px, transparent 1px) 0 0 / 64px 64px,
+    linear-gradient(90deg, rgba(0, 229, 160, 0.07) 1px, transparent 1px) 0 0 / 64px 64px;
+}
+
+.map-wrapper::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 190%;
+  aspect-ratio: 1 / 1;
+  z-index: 420;
+  pointer-events: none;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(0, 229, 160, 0) 0deg,
+    rgba(0, 229, 160, 0) 318deg,
+    rgba(0, 229, 160, 0.1) 345deg,
+    rgba(0, 229, 160, 0.28) 360deg
+  );
+  animation: cyRadar 9s linear infinite;
+  mix-blend-mode: screen;
+}
+
+.map-wrapper {
+  overflow: hidden;
+}
+
+.map-overlay-top button {
+  font-family: var(--cy-mono);
+}
+
+.map-legend {
+  border: 1px solid rgba(0, 229, 160, 0.55) !important;
+  box-shadow: 0 0 16px rgba(0, 229, 160, 0.22) !important;
+  font-family: var(--cy-mono);
+}
+
+.leaflet-control-zoom a {
+  background: rgba(4, 12, 22, 0.92) !important;
+  color: var(--cy-green) !important;
+  border-color: rgba(0, 229, 160, 0.5) !important;
+}
+
+/* Tôn trọng người dùng tắt hiệu ứng chuyển động */
+@media (prefers-reduced-motion: reduce) {
+  .app-header h1,
+  .map-wrapper::after,
+  .app-header::after,
+  .telemetry-led,
+  .station-card.selected,
+  .cluster-card.selected {
+    animation: none !important;
+  }
+}
