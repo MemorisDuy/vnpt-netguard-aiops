@@ -142,3 +142,105 @@ def test_time_to_breach_api_returns_null_for_stable_kpis():
     assert result["status"] == "success"
     assert result["hours_to_breach"] is None
     assert result["kpi"] is None
+
+
+def test_forecast_t_plus_1h_and_t_plus_3h():
+    """Kiểm tra dự báo CSSR và Service Drop tại T+1h, T+3h."""
+    history = make_history(
+        cssr_values=[100 - 0.3 * i for i in range(12)],
+        drop_values=[1.0 + 0.1 * i for i in range(12)],
+    )
+
+    result = estimate_time_to_breach(history, traffic_gb=2.0)
+
+    assert result["t_plus_1h"]["cssr"] == pytest.approx(96.4)
+    assert result["t_plus_3h"]["cssr"] == pytest.approx(95.8)
+
+    assert result["t_plus_1h"]["service_drop_all"] == pytest.approx(2.2)
+    assert result["t_plus_3h"]["service_drop_all"] == pytest.approx(2.4)
+
+
+def test_severity_critical():
+    """Thời gian chạm ngưỡng không quá 2 giờ."""
+    history = make_history(
+        cssr_values=[98.75 - 0.3 * i for i in range(12)],
+        drop_values=[1.0] * 12,
+    )
+
+    result = estimate_time_to_breach(history, traffic_gb=2.0)
+
+    assert result["hours_to_breach"] == pytest.approx(1.5)
+    assert result["severity"] == "CRITICAL"
+
+
+def test_severity_warning():
+    """Thời gian chạm ngưỡng trên 2 đến 6 giờ."""
+    history = make_history(
+        cssr_values=[98.3 - 0.2 * i for i in range(12)],
+        drop_values=[1.0] * 12,
+    )
+
+    result = estimate_time_to_breach(history, traffic_gb=2.0)
+
+    assert result["hours_to_breach"] == pytest.approx(5.5)
+    assert result["severity"] == "WARNING"
+
+
+def test_severity_safe():
+    """Không có xu hướng KPI chạm ngưỡng."""
+    history = make_history(
+        cssr_values=[98.0] * 12,
+        drop_values=[1.0] * 12,
+    )
+
+    result = estimate_time_to_breach(history, traffic_gb=2.0)
+
+    assert result["severity"] == "SAFE"
+
+
+def test_short_history_returns_forecast_without_error():
+    """Lịch sử ít hơn 12 điểm vẫn xử lý an toàn."""
+    history = make_history(
+        cssr_values=[100.0, 99.0, 98.0],
+        drop_values=[1.0, 1.5, 2.0],
+    )
+
+    result = estimate_time_to_breach(history, traffic_gb=2.0)
+
+    assert result["t_plus_1h"]["cssr"] == pytest.approx(97.0)
+    assert result["t_plus_3h"]["cssr"] == pytest.approx(95.0)
+    assert result["severity"] in ("CRITICAL", "WARNING", "SAFE")
+
+
+def test_time_to_breach_api_returns_v2_forecast():
+    """API trả đầy đủ forecast và severity của phiên bản v2."""
+    history = make_history(
+        cssr_values=[100 - 0.3 * i for i in range(12)],
+        drop_values=[1.0] * 12,
+    )
+
+    response = client.post(
+        "/predict/time-to-breach",
+        json={
+            "traffic_gb": 2.0,
+            "history_12h": history,
+        },
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["status"] == "success"
+    assert "t_plus_1h" in result
+    assert "t_plus_3h" in result
+    assert "severity" in result
+
+    assert result["t_plus_1h"]["cssr"] is not None
+    assert result["t_plus_3h"]["cssr"] is not None
+
+    assert result["severity"] in [
+        "CRITICAL",
+        "WARNING",
+        "SAFE",
+    ]
