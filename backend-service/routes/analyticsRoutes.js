@@ -86,4 +86,13 @@ router.get('/cell-history/:cellName', analyticsController.getCellHistory);
  */
 router.post('/predict-cell', analyticsController.predictCellRisk);
 
+/**
+ * ------------------------------------------------------------------------------
+ * 9. TUYẾN ĐƯỜNG: DỰ BÁO TIME-TO-BREACH (T+1H, T+3H) & XU HƯỚNG KPI 12 GIỜ
+ * ------------------------------------------------------------------------------
+ * Endpoint: GET /api/analytics/time-to-breach/:cellName
+ * Mô tả: Đọc lịch sử 12h (có fallback), gọi AI Service (/predict/time-to-breach, timeout 3s) hoặc hồi quy tuyến tính Node.js.
+ */
+router.get('/time-to-breach/:cellName', analyticsController.getTimeToBreach);
+
 module.exports = router;
