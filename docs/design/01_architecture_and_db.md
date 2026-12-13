@@ -217,3 +217,14 @@ sequenceDiagram
 - **Đỗ Ngọc Lân (`backend-service` & `frontend-webgis/src/services/api.js`)**: Sử dụng trực tiếp các cột `azimuth_deg`, `beamwidth_deg`, `cqi_bad_ratio`, `coverage_issue` trong `network_cells` để xây dựng `GET /api/spatial/sectors` và bổ sung hàm `getPriorityRanking()`, `getDiagnosis()` vào `services/api.js`.
 - **Võ Anh Thao (`backend-service/controllers/diagnosisController.js`)**: Hoàn thiện logic Cây chẩn đoán tách lỗi `RRC / S1 / E-RAB` trực tiếp trên file khung đã gắn sẵn vào `server.js`, đồng thời đối chiếu trọng số công thức `P1/P2/P3`.
 - **Minh Trường (`frontend-webgis`)**: Tích hợp `GET /api/priority/ranking` hiển thị Tab xếp hạng cứu hỏa `P1/P2/P3` trên `Sidebar.jsx`.
+
+---
+
+## 6. Triển khai Gateway Time-to-Breach Tuần 7 (#7)
+
+- **Endpoint:** `GET /api/analytics/time-to-breach/:cellName` (`analyticsController.getTimeToBreach`).
+- **Luồng xử lý:**
+  1. Truy xuất tối đa 12 bản ghi gần nhất theo thứ tự thời gian từ bảng `cell_kpi_history` (khi CSDL ngoại tuyến hoặc chưa có lịch sử, tự động tạo chuỗi 12 giờ dự phòng `Fallback_Seed_Series12h`).
+  2. Chuyển tiếp chuỗi 12 giờ sang `ai-service` (`POST /predict/time-to-breach`) với giới hạn chờ `3000ms` (`AbortController`).
+  3. Nếu `ai-service` ngoại tuyến hoặc quá thời gian chờ, chạy bộ hồi quy tuyến tính ngay trên Node.js (`Fallback_Linear_Regression_Node`) để trả đầy đủ `series_12h`, `hours_to_breach`, `t_plus_1h`, `t_plus_3h`, `severity` (`CRITICAL` <= 2h, `WARNING` <= 6h, `SAFE`).
+- **Bàn giao Đợt 3 Tuần 7:** Đỗ Ngọc Lân bổ sung `getTimeToBreach(cellName)` vào `frontend-webgis/src/services/api.js` và Minh Trường vẽ đồng hồ đếm ngược kèm biểu đồ KPI 12 giờ (`Recharts`).

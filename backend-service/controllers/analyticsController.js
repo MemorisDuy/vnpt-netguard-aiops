@@ -759,6 +759,289 @@ const predictCellRisk = async (req, res) => {
     }
 };
 
+/**
+ * ==============================================================================
+ * HÀM HỖ TRỢ NỘI BỘ: HỒI QUY TUYẾN TÍNH DỰ BÁO TIME-TO-BREACH (T+1H, T+3H)
+ * ==============================================================================
+ */
+const getVnptBreachThresholds = (trafficGb) => {
+    const t = Number(trafficGb) || 0;
+    if (t >= 1) return { cssr: 95.0, service_drop_all: 5.0 };
+    if (t >= 0.1) return { cssr: 90.0, service_drop_all: 10.0 };
+    return { cssr: 75.0, service_drop_all: 20.0 };
+};
+
+const clampPercent = (val) => Number(Math.max(0, Math.min(100, val)).toFixed(2));
+
+const fitLinearSeries = (points, key) => {
+    const valid = points
+        .map((row, idx) => ({
+            t: row._hourOffset !== undefined ? row._hourOffset : idx,
+            y: Number(row[key]),
+            ts: row.sta_datetime
+        }))
+        .filter((pt) => Number.isFinite(pt.t) && Number.isFinite(pt.y));
+
+    if (valid.length === 0) {
+        return { slope: 0, current: 0, lastTs: new Date(), r2: 0, count: 0 };
+    }
+    if (valid.length < 2) {
+        return {
+            slope: 0,
+            current: valid[valid.length - 1].y,
+            lastTs: new Date(valid[valid.length - 1].ts || Date.now()),
+            r2: 1,
+            count: valid.length
+        };
+    }
+
+    const n = valid.length;
+    const meanT = valid.reduce((s, p) => s + p.t, 0) / n;
+    const meanY = valid.reduce((s, p) => s + p.y, 0) / n;
+
+    let num = 0;
+    let den = 0;
+    for (const p of valid) {
+        const dt = p.t - meanT;
+        num += dt * (p.y - meanY);
+        den += dt * dt;
+    }
+
+    const slope = den > 1e-9 ? num / den : 0;
+    const intercept = meanY - slope * meanT;
+    const ssRes = valid.reduce((s, p) => s + (p.y - (intercept + slope * p.t)) ** 2, 0);
+    const ssTot = valid.reduce((s, p) => s + (p.y - meanY) ** 2, 0);
+    const r2 = ssTot === 0 ? (ssRes < 1e-9 ? 1 : 0) : Math.max(0, Math.min(1, 1 - ssRes / ssTot));
+
+    const last = valid[n - 1];
+    return {
+        slope,
+        current: last.y,
+        lastTs: new Date(last.ts || Date.now()),
+        r2: Number(r2.toFixed(4)),
+        count: n
+    };
+};
+
+const computeLinearTimeToBreachFallback = (historyRows, trafficGb) => {
+    const baseMs = historyRows.length > 0 && historyRows[0].sta_datetime
+        ? new Date(historyRows[0].sta_datetime).getTime()
+        : Date.now();
+
+    const withOffset = historyRows.map((row, idx) => {
+        const ms = row.sta_datetime ? new Date(row.sta_datetime).getTime() : baseMs + idx * 3600000;
+        const offset = Number.isFinite(ms) && Number.isFinite(baseMs) ? (ms - baseMs) / 3600000 : idx;
+        return { ...row, _hourOffset: offset };
+    });
+
+    const thresholds = getVnptBreachThresholds(trafficGb);
+    const cssrFit = fitLinearSeries(withOffset, 'cssr');
+    const dropFit = fitLinearSeries(withOffset, 'service_drop_all');
+
+    const t_plus_1h = {
+        cssr: clampPercent(cssrFit.current + cssrFit.slope * 1),
+        service_drop_all: clampPercent(dropFit.current + dropFit.slope * 1)
+    };
+    const t_plus_3h = {
+        cssr: clampPercent(cssrFit.current + cssrFit.slope * 3),
+        service_drop_all: clampPercent(dropFit.current + dropFit.slope * 3)
+    };
+
+    const candidates = [];
+    if (cssrFit.count >= 3) {
+        if (cssrFit.current < thresholds.cssr) {
+            candidates.push({ hours_to_breach: 0, kpi: 'cssr', confidence: cssrFit.r2, lastTs: cssrFit.lastTs });
+        } else if (cssrFit.slope < -1e-9) {
+            const h = (thresholds.cssr - cssrFit.current) / cssrFit.slope;
+            if (Number.isFinite(h) && h >= 0) {
+                candidates.push({ hours_to_breach: Number(h.toFixed(2)), kpi: 'cssr', confidence: cssrFit.r2, lastTs: cssrFit.lastTs });
+            }
+        }
+    }
+
+    if (dropFit.count >= 3) {
+        if (dropFit.current > thresholds.service_drop_all) {
+            candidates.push({ hours_to_breach: 0, kpi: 'service_drop_all', confidence: dropFit.r2, lastTs: dropFit.lastTs });
+        } else if (dropFit.slope > 1e-9) {
+            const h = (thresholds.service_drop_all - dropFit.current) / dropFit.slope;
+            if (Number.isFinite(h) && h >= 0) {
+                candidates.push({ hours_to_breach: Number(h.toFixed(2)), kpi: 'service_drop_all', confidence: dropFit.r2, lastTs: dropFit.lastTs });
+            }
+        }
+    }
+
+    candidates.sort((a, b) => a.hours_to_breach - b.hours_to_breach);
+    const winner = candidates[0] || null;
+    const hoursToBreach = winner ? winner.hours_to_breach : null;
+    const severity = hoursToBreach !== null && hoursToBreach <= 2
+        ? 'CRITICAL'
+        : (hoursToBreach !== null && hoursToBreach <= 6 ? 'WARNING' : 'SAFE');
+
+    const breachAt = winner
+        ? new Date(winner.lastTs.getTime() + winner.hours_to_breach * 3600000).toISOString()
+        : null;
+
+    return {
+        hours_to_breach: hoursToBreach,
+        kpi: winner ? winner.kpi : null,
+        breach_at: breachAt,
+        confidence: winner ? winner.confidence : Math.max(cssrFit.r2, dropFit.r2),
+        severity,
+        thresholds,
+        t_plus_1h,
+        t_plus_3h
+    };
+};
+
+const buildFallbackSeries12h = (cellName) => {
+    const now = Date.now();
+    const isDegrading = /01|03|11|CRA|CTO/i.test(cellName);
+    const series = [];
+    for (let i = 11; i >= 0; i--) {
+        const step = 11 - i;
+        const staDatetime = new Date(now - i * 3600000).toISOString();
+        const cssr = isDegrading
+            ? Number((98.2 - step * 0.25).toFixed(2))
+            : Number((98.8 + (step % 3) * 0.1).toFixed(2));
+        const drop = isDegrading
+            ? Number((1.4 + step * 0.28).toFixed(2))
+            : Number((0.8 + (step % 2) * 0.05).toFixed(2));
+        series.push({
+            cell_name: cellName,
+            sta_datetime: staDatetime,
+            cssr,
+            service_drop_all: drop,
+            traffic_gb: 24.5
+        });
+    }
+    return series;
+};
+
+/**
+ * ==============================================================================
+ * CHỨC NĂNG 9: DỰ BÁO TIME-TO-BREACH T+1H, T+3H & XU HƯỚNG 12H (TÍNH NĂNG #7)
+ * ==============================================================================
+ * Tuyến đường (Route): GET /api/analytics/time-to-breach/:cellName
+ */
+const getTimeToBreach = async (req, res) => {
+    try {
+        const rawCellName = (req.params.cellName || '').trim();
+        if (!rawCellName || rawCellName.length < 3 || rawCellName.length > 60) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Mã Cell (cellName) không hợp lệ (từ 3 đến 60 ký tự)'
+            });
+        }
+
+        let historyRows = [];
+        let historySource = 'PostgreSQL_cell_kpi_history';
+        try {
+            const query = `
+                SELECT
+                    cell_name,
+                    sta_datetime,
+                    cssr,
+                    service_drop_all,
+                    traffic_gb
+                FROM cell_kpi_history
+                WHERE cell_name = $1
+                ORDER BY sta_datetime DESC
+                LIMIT 12;
+            `;
+            const result = await db.query(query, [rawCellName]);
+            historyRows = Array.isArray(result?.rows) ? [...result.rows].reverse() : [];
+        } catch (dbErr) {
+            historySource = 'Fallback_Seed_Series12h';
+            historyRows = buildFallbackSeries12h(rawCellName);
+        }
+
+        if (historyRows.length === 0) {
+            historySource = 'Fallback_Seed_Series12h';
+            historyRows = buildFallbackSeries12h(rawCellName);
+        }
+
+        const latestTrafficGb = Number(historyRows[historyRows.length - 1]?.traffic_gb) || 10.0;
+        const linearBaseline = computeLinearTimeToBreachFallback(historyRows, latestTrafficGb);
+
+        const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+        let dataSource = 'VNPT_TTB_FastAPI';
+        let aiResult = null;
+
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 3000);
+            const aiResponse = await fetch(`${aiServiceUrl}/predict/time-to-breach`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    cell_name: rawCellName,
+                    traffic_gb: latestTrafficGb,
+                    history_12h: historyRows.map((r) => ({
+                        sta_datetime: r.sta_datetime,
+                        cssr: Number(r.cssr),
+                        service_drop_all: Number(r.service_drop_all),
+                        traffic_gb: Number(r.traffic_gb) || latestTrafficGb
+                    }))
+                }),
+                signal: controller.signal
+            });
+            clearTimeout(timeoutId);
+
+            if (aiResponse.ok) {
+                aiResult = await aiResponse.json();
+            } else {
+                throw new Error(`AI Service trả về mã trạng thái ${aiResponse.status}`);
+            }
+        } catch (callError) {
+            dataSource = 'Fallback_Linear_Regression_Node';
+            aiResult = linearBaseline;
+        }
+
+        const hoursToBreach = aiResult.hours_to_breach !== undefined
+            ? aiResult.hours_to_breach
+            : linearBaseline.hours_to_breach;
+        const severity = aiResult.severity || (
+            hoursToBreach !== null && hoursToBreach <= 2
+                ? 'CRITICAL'
+                : (hoursToBreach !== null && hoursToBreach <= 6 ? 'WARNING' : 'SAFE')
+        );
+
+        const series12h = historyRows.map((r) => ({
+            sta_datetime: r.sta_datetime,
+            cssr: Number(r.cssr),
+            service_drop_all: Number(r.service_drop_all),
+            traffic_gb: Number(r.traffic_gb) || latestTrafficGb
+        }));
+
+        return res.status(200).json({
+            status: 'success',
+            message: `Dự báo Time-to-Breach cho Cell ${rawCellName} thành công`,
+            data_source: dataSource,
+            history_source: historySource,
+            data: {
+                cell_name: rawCellName,
+                hours_to_breach: hoursToBreach,
+                kpi: aiResult.kpi !== undefined ? aiResult.kpi : linearBaseline.kpi,
+                breach_at: aiResult.breach_at !== undefined ? aiResult.breach_at : linearBaseline.breach_at,
+                confidence: aiResult.confidence !== undefined ? aiResult.confidence : linearBaseline.confidence,
+                severity,
+                thresholds: aiResult.thresholds || linearBaseline.thresholds,
+                t_plus_1h: aiResult.t_plus_1h || linearBaseline.t_plus_1h,
+                t_plus_3h: aiResult.t_plus_3h || linearBaseline.t_plus_3h,
+                series_12h: series12h
+            },
+            evaluated_at: new Date().toISOString()
+        });
+    } catch (error) {
+        console.error('[ANALYTICS ERROR getTimeToBreach]:', error.message);
+        return res.status(500).json({
+            status: 'error',
+            message: 'Đã xảy ra lỗi khi dự báo Time-to-Breach cho Cell',
+            details: error.message
+        });
+    }
+};
+
 // Xuất các hàm điều khiển để router sử dụng
 module.exports = {
     getNetworkHealth,
@@ -768,5 +1051,6 @@ module.exports = {
     getVnptCellHealth,
     evaluateVnptCellRule,
     getCellHistory,
-    predictCellRisk
+    predictCellRisk,
+    getTimeToBreach
 };

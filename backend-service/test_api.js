@@ -589,6 +589,108 @@ async function runTests() {
             'GET /api/spatial/sectors bat loi 400 khi radius <= 0 hoac coverage_issue khong hop le'
         );
 
+        // ======================================================================
+        // KIỂM THỬ MODULE TIME-TO-BREACH T+1H, T+3H (TÍNH NĂNG #7 - TUẦN 7)
+        // Phụ trách: Nguyễn Ngọc Duy (Tech Lead & Backend Gateway)
+        // ======================================================================
+        const ttbDb = require('./config/dbConfig');
+        const withMockedDbQuery = async (mockFn, taskFn) => {
+            const orig = ttbDb.query;
+            ttbDb.query = mockFn;
+            try {
+                return await taskFn();
+            } finally {
+                ttbDb.query = orig;
+            }
+        };
+
+        // Test 27: Du bao suy giam nhanh sap cham nguong (CRITICAL <= 2h) voi fallback hoi quy tuyen tinh
+        const degradingRows = Array.from({ length: 12 }, (_, i) => ({
+            cell_name: '4G-CRA032M11-CTO',
+            sta_datetime: new Date(Date.UTC(2026, 11, 13, i, 0, 0)).toISOString(),
+            cssr: Number((98.0 - i * 0.25).toFixed(2)),
+            service_drop_all: Number((1.6 + i * 0.28).toFixed(2)),
+            traffic_gb: 22.5
+        })).reverse();
+
+        const res27 = await withMockedDbQuery(
+            async () => ({ rows: degradingRows, rowCount: degradingRows.length }),
+            () => sendRequest({
+                hostname: 'localhost',
+                port: TEST_PORT,
+                path: '/api/analytics/time-to-breach/4G-CRA032M11-CTO',
+                method: 'GET'
+            })
+        );
+        assert(
+            res27.statusCode === 200 &&
+            res27.body.status === 'success' &&
+            res27.body.data?.series_12h?.length === 12 &&
+            typeof res27.body.data?.t_plus_1h?.cssr === 'number' &&
+            typeof res27.body.data?.t_plus_3h?.service_drop_all === 'number' &&
+            typeof res27.body.data?.hours_to_breach === 'number' &&
+            res27.body.data.hours_to_breach <= 2 &&
+            res27.body.data.severity === 'CRITICAL',
+            'GET /api/analytics/time-to-breach/:cellName du bao dung CRITICAL, T+1h, T+3h va series 12h'
+        );
+
+        // Test 28: Chuoi phang on dinh khong chia cho 0 va tra nhan SAFE
+        const flatRows = Array.from({ length: 12 }, (_, i) => ({
+            cell_name: '4G-STABLE-HCM',
+            sta_datetime: new Date(Date.UTC(2026, 11, 13, i, 0, 0)).toISOString(),
+            cssr: 99.2,
+            service_drop_all: 0.5,
+            traffic_gb: 15.0
+        })).reverse();
+
+        const res28 = await withMockedDbQuery(
+            async () => ({ rows: flatRows, rowCount: flatRows.length }),
+            () => sendRequest({
+                hostname: 'localhost',
+                port: TEST_PORT,
+                path: '/api/analytics/time-to-breach/4G-STABLE-HCM',
+                method: 'GET'
+            })
+        );
+        assert(
+            res28.statusCode === 200 &&
+            res28.body.data?.hours_to_breach === null &&
+            res28.body.data?.severity === 'SAFE' &&
+            res28.body.data?.t_plus_1h?.cssr === 99.2,
+            'GET /api/analytics/time-to-breach/:cellName xu ly an toan chuoi phang va tra SAFE'
+        );
+
+        // Test 29: Tu dong fallback series 12h khi PostgreSQL ngoai tuyen
+        const res29 = await withMockedDbQuery(
+            async () => { throw new Error('DB offline'); },
+            () => sendRequest({
+                hostname: 'localhost',
+                port: TEST_PORT,
+                path: '/api/analytics/time-to-breach/4G-OFFLINE-01',
+                method: 'GET'
+            })
+        );
+        assert(
+            res29.statusCode === 200 &&
+            res29.body.history_source === 'Fallback_Seed_Series12h' &&
+            res29.body.data?.series_12h?.length === 12 &&
+            typeof res29.body.data?.severity === 'string',
+            'GET /api/analytics/time-to-breach/:cellName tu dong fallback 12h khi CSDL ngoai tuyen'
+        );
+
+        // Test 30: Bat loi HTTP 400 khi ma Cell khong hop le (< 3 ky tu)
+        const res30 = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/analytics/time-to-breach/ab',
+            method: 'GET'
+        });
+        assert(
+            res30.statusCode === 400 &&
+            res30.body.status === 'error',
+            'GET /api/analytics/time-to-breach/:cellName bat loi 400 khi cellName < 3 ky tu'
+        );
+
     } catch (err) {
         console.error('[LOI TRONG QUA TRINH TEST]:', err.message);
     } finally {
