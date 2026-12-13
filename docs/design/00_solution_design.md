@@ -32,6 +32,45 @@ Hồ sơ tổng thể này hợp nhất và đồng bộ xuyên suốt 07 tài l
 - `06_ui_sidebar_design.md`: Thiết kế giao diện bảng điều khiển NOC, luồng tương tác & Wireframe mở rộng (Minh Trường).
 - `07_webgis_layers_design.md`: Thiết kế các lớp bản đồ số Web GIS, lớp quạt sóng & lớp bảo vệ chủ quyền Việt Nam (Võ Ngọc Quý).
 
+### 1.4. Phân rã Tác nhân và Sơ đồ Use Case Tổng thể
+
+Hệ thống phục vụ 03 nhóm tác nhân chính trong quy trình vận hành mạng VNPT NET 2:
+
+| Tác nhân (Actor) | Vai trò nghiệp vụ | Các Use Case chính |
+|---|---|---|
+| **Kỹ sư Vận hành NOC** | Giám sát 24/7 trên trung tâm điều hành Web GIS | Xem bản đồ cụm suy giảm & quạt phủ sóng 3 cánh; Lọc danh sách ưu tiên P1/P2/P3; Chẩn đoán lỗi RRC/S1/E-RAB; Chạy dự báo AI & What-If; Tạo/cập nhật Ticket điều phối |
+| **Kỹ sư Kỹ thuật Hiện trường** | Tiếp nhận lệnh điều phối đi xử lý tại trạm BTS | Nhận cảnh báo Telegram/Ticket ưu tiên P1/P2; Xem phác đồ xử lý & mở dẫn đường GPS Google Maps tới trạm; Xác nhận hoàn thành để kích hoạt hậu kiểm SLA 2 giờ |
+| **Hệ thống AI & Cảnh báo Tự động** | Tác nhân nền chạy định kỳ & phản hồi thời gian thực | Thu thập & chuẩn hóa KPI/CQI (ETL); Dự báo A1/A4 (XGBoost + LSTM) & Time-to-Breach; Phát hiện Domino & đề xuất san tải SON; Tự động hậu kiểm KPI sau 2 giờ |
+
+```mermaid
+flowchart LR
+    NOC(["Kỹ sư Vận hành NOC"])
+    FIELD(["Kỹ sư Hiện trường"])
+    AISYS(["Hệ thống AI & Cảnh báo"])
+
+    subgraph SYS["Hệ thống VNPT NetGuard AIOps"]
+        UC1(("UC1: Giám sát WebGIS & Quạt sóng 3 cánh"))
+        UC2(("UC2: Xem xếp hạng ưu tiên P1/P2/P3"))
+        UC3(("UC3: Chẩn đoán lỗi RRC / S1 / E-RAB"))
+        UC4(("UC4: Dự báo AI, Time-to-Breach & XAI"))
+        UC5(("UC5: Cảnh báo Domino & San tải SON"))
+        UC6(("UC6: Điều phối Ticket, Telegram & GPS"))
+        UC7(("UC7: Hậu kiểm SLA tự động sau 2 giờ"))
+    end
+
+    NOC --> UC1
+    NOC --> UC2
+    NOC --> UC3
+    NOC --> UC4
+    NOC --> UC5
+    NOC --> UC6
+    FIELD --> UC6
+    FIELD --> UC7
+    AISYS --> UC4
+    AISYS --> UC5
+    AISYS --> UC7
+```
+
 ---
 
 ## Chương 2. Kiến trúc Tổng thể Hệ thống (Microservices 4 Phân hệ)
