@@ -81,7 +81,7 @@ biệt rõ khi tính Time-to-Breach:
 
 | Cell mô phỏng | Quỹ đạo trong 12 giờ cuối | Kết quả mong đợi |
 | --- | --- | --- |
-| `SIM-01-11-SMA` | CSSR giảm đều từ khoảng 99,4% xuống 95,2% | Còn dưới 2 giờ tới ngưỡng CSSR 95%, mức CRITICAL. |
+| `SIM-02-11-CTO` | CSSR giảm đều từ khoảng 99,4% xuống 95,2% | Còn dưới 2 giờ tới ngưỡng CSSR 95%, mức CRITICAL. |
 | `SIM-04-11-BTE` | Service Drop tăng đều từ 3,6% lên khoảng 4,59% | Còn 2–6 giờ tới ngưỡng 5%, mức WARNING. |
 | `SIM-05-11-AGG` | CSSR tăng và Service Drop giảm | Ổn định hoặc phục hồi, không có thời điểm breach dự kiến trong 12 giờ. |
 

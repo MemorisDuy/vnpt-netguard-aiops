@@ -53,7 +53,7 @@ def _apply_recent_scenarios(counters, cell_name, offset):
         return
     index = offset - first
     scenario = {
-        "SIM-01-11-SMA": "rapid",
+        "SIM-02-11-CTO": "rapid",
         "SIM-04-11-BTE": "watch",
         "SIM-05-11-AGG": "recovering",
     }.get(cell_name)
@@ -80,7 +80,7 @@ def _apply_recent_scenarios(counters, cell_name, offset):
         counters["pmErabRelAbnormalMmeAct"] = total_drops - counters["pmErabRelAbnormalEnbAct"]
     else:
         # Healthy service recovers throughout the window.
-        cssr = 97.5 + 0.2 * index
+        cssr = 97.5 + 0.13 * index
         attempts = counters["pmRrcConnEstabAtt"]
         rrc_attempts = attempts - counters["pmRrcConnEstabAttReatt"]
         counters["pmRrcConnEstabSucc"] = round(rrc_attempts * cssr / 100)

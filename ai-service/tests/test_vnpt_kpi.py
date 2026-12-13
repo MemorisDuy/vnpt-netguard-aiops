@@ -168,18 +168,19 @@ def test_recent_time_to_breach_scenarios_are_continuous_and_distinct(tmp_path):
     generated = pd.read_csv(raw_path)
     history = evaluate(generated)
     expected = {
-        "SIM-01-11-SMA": ("CRITICAL", 0, 2),
-        "SIM-04-11-BTE": ("WARNING", 2, 6),
-        "SIM-05-11-AGG": ("SAFE", 12, float("inf")),
+        "SIM-02-11-CTO": ("CRITICAL", "cssr", 0, 2),
+        "SIM-04-11-BTE": ("WARNING", "service_drop_all", 2, 6),
+        "SIM-05-11-AGG": ("SAFE", None, 12, float("inf")),
     }
     recent_rows = {}
-    for cell, (severity, low, high) in expected.items():
+    for cell, (severity, kpi, low, high) in expected.items():
         series = history.loc[history.cell_name.eq(cell)].tail(12).sort_values("sta_datetime")
         assert len(series) == 12
         assert series.sta_datetime.diff().dropna().eq(pd.Timedelta(hours=1)).all()
         recent_rows[cell] = series
         result = estimate_time_to_breach(series.to_dict("records"), traffic_gb=6.0)
         assert result["severity"] == severity
+        assert result["kpi"] == kpi
         if severity == "SAFE":
             assert result["hours_to_breach"] is None or result["hours_to_breach"] > low
             assert series.cssr.iloc[-1] > series.cssr.iloc[0]
