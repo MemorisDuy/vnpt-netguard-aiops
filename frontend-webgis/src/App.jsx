@@ -40,8 +40,8 @@ function buildLocalA4Breakdown(stationList = [], provinceCode = "ALL") {
     provinceCode === "ALL"
       ? stationList
       : stationList.filter(
-          (item) => String(item.province_code || "").toUpperCase() === provinceCode
-        );
+        (item) => String(item.province_code || "").toUpperCase() === provinceCode
+      );
 
   const validFlagSet = new Set(A4_CATALOG.map((item) => item.flag));
   const flagCellSets = {};
@@ -95,8 +95,8 @@ function buildMockPriorityRanking(stationList = [], provinceCode = "ALL") {
     provinceCode === "ALL"
       ? stationList
       : stationList.filter(
-          (item) => String(item.province_code || "").toUpperCase() === provinceCode
-        );
+        (item) => String(item.province_code || "").toUpperCase() === provinceCode
+      );
 
   // Đếm số Cell đang suy giảm trong cùng một trạm eNodeB (1..3)
   const affectedByNode = {};
@@ -171,8 +171,8 @@ function buildMockPriorityRanking(stationList = [], provinceCode = "ALL") {
         cell.a1_rule_group === "A1_rule_vh"
           ? "Phòng Vận hành"
           : cell.a1_rule_group === "A1_rule_kt"
-          ? "Phòng Kỹ thuật"
-          : "Ổn định";
+            ? "Phòng Kỹ thuật"
+            : "Ổn định";
 
       return {
         ...cell,
@@ -267,8 +267,8 @@ function buildMockDiagnosis(station, allStations = []) {
     station.a1_rule_group === "A1_rule_vh"
       ? "Phòng Vận hành"
       : station.a1_rule_group === "A1_rule_kt"
-      ? "Phòng Kỹ thuật"
-      : null;
+        ? "Phòng Kỹ thuật"
+        : null;
 
   return {
     cell_name: cellName,
@@ -452,8 +452,8 @@ function App() {
         const rows = Array.isArray(response?.data)
           ? response.data
           : Array.isArray(response)
-          ? response
-          : [];
+            ? response
+            : [];
         if (!isCancelled && rows.length > 0) {
           setPriorityList(rows);
         } else if (!isCancelled) {
@@ -790,9 +790,16 @@ function App() {
         </header>
 
         <main className="app-main">
-          {/* Truyền trực tiếp prop clusters và trạng thái chọn vùng sang MapContainer của Võ Ngọc Quý */}
+          {/* Tuần 7 - Đồng bộ bộ lọc cho lớp Domino.
+    Phụ trách bổ sung: Võ Ngọc Quý (Web GIS Engineer & QA).
+    Giữ nguyên các chức năng hiện tại của bản đồ. */}
+
           <MapContainer
             stations={filteredStations}
+            selectedProvince={selectedProvince}
+            selectedRisk={selectedRisk}
+            selectedRuleGroup={selectedRuleGroup}
+            searchTerm={searchTerm}
             selectedStation={selectedStation}
             onSelectStation={handleSelectStation}
             clusters={filteredClusters}
