@@ -74,6 +74,39 @@ giá lại mô hình. Tọa độ và mã cell trong đầu ra có thể bàn gi
 3. Chuyển kèm phiên bản generator, seed, khoảng thời gian, schema đầu vào và
    kết quả kiểm thử để người nhận có thể tái tạo và đối chiếu dữ liệu.
 
+## Kịch bản dữ liệu Tuần 7: Time-to-Breach và Domino
+
+Generator giữ 12 cell-hour liên tiếp cuối cùng cho ba quỹ đạo KPI có thể phân
+biệt rõ khi tính Time-to-Breach:
+
+| Cell mô phỏng | Quỹ đạo trong 12 giờ cuối | Kết quả mong đợi |
+| --- | --- | --- |
+| `SIM-01-11-SMA` | CSSR giảm đều từ khoảng 99,4% xuống 95,2% | Còn dưới 2 giờ tới ngưỡng CSSR 95%, mức CRITICAL. |
+| `SIM-04-11-BTE` | Service Drop tăng đều từ 3,6% lên khoảng 4,59% | Còn 2–6 giờ tới ngưỡng 5%, mức WARNING. |
+| `SIM-05-11-AGG` | CSSR tăng và Service Drop giảm | Ổn định hoặc phục hồi, không có thời điểm breach dự kiến trong 12 giờ. |
+
+Các timestamp cách nhau đúng một giờ. Generator cũng đặt hai cặp trạm láng
+giềng: SIM-01/SIM-02 và SIM-03/SIM-04. Mỗi cặp cách nhau từ 1 đến 2,5 km,
+có các sector được cấu hình hướng quạt đối diện nhau; SIM-02 có cell
+`SIM-02-12-CTO` đang ở trạng thái `CONGESTION`. Kịch bản cung cấp dữ liệu
+không gian và trạng thái sự cố để Lân và Quý kiểm thử luồng Domino (#1).
+
+Sau khi tái tạo CSV, bàn giao generator, dữ liệu 12 giờ cuối, tệp tọa độ và
+kết quả kiểm thử theo hai đợt:
+
+1. Đợt 1, Lương Tâm Như kiểm thử Time-to-Breach và dự báo CSSR/Service Drop
+   tại T+1h, T+3h trên ba quỹ đạo.
+2. Đợt 2, Đỗ Ngọc Lân kiểm thử API Domino bằng hai cặp trạm; Võ Ngọc Quý
+   kiểm thử hiển thị sector và vùng ảnh hưởng trên Web GIS.
+
+Tệp bàn giao rút gọn hiện tại là
+`ai-service/data/vnpt_cell_timeseries_domino_12h.csv` (24 cell x 12 giờ),
+được trích từ cùng generator. Tọa độ và azimuth tương ứng nằm trong
+`ai-service/data/vnpt_cell_azimuth_v2.csv`.
+
+Chỉ sử dụng dữ liệu mô phỏng do generator tạo. Không sao chép hoặc đẩy workbook
+Excel gốc VNPT vào kho mã.
+
 ## Từ điển dữ liệu v2
 
 Các cột mới dưới đây được tính trên từng cell-hour. `cqi_avg` và
