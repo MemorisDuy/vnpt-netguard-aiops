@@ -294,10 +294,13 @@ Khi môi trường kiểm thử chưa khởi động PostgreSQL/PostGIS, control
 |---|---|---|---|
 | `province` (alias `province_code`, `area`) | Không | `ALL` | Lọc Cell nguồn theo mã tỉnh (`CTO`, `BTE`, `AGG`, `HCM`) hoặc tên tỉnh (tối đa 80 ký tự) |
 | `radius` | Không | `3000` | Bán kính quét hàng xóm tính bằng mét, phải thuộc `(0, 50000]` |
-| `max_angle_diff` | Không | `65` | Độ lệch góc phương vị tối đa mỗi cánh quạt (độ), phải thuộc `(0, 180]` |
+| `max_angle_diff` | Không | `65` | Độ lệch góc phương vị tối đa mỗi bên quanh trục Azimuth (độ), phải thuộc `(0, 180]` *(xem ghi chú nghiệp vụ vùng chồng lấn bên dưới)* |
 | `cell_name` | Không | rỗng | Lọc các luồng Domino xuất phát từ một Cell nguồn cụ thể |
 | `min_impact` | Không | `0` | Ngưỡng điểm tác động tối thiểu trong `[0, 1]` |
 | `limit` | Không | `100` | Số lượng luồng Domino tối đa trả về (`1..200`) |
+
+> **Ghi chú nghiệp vụ về ngưỡng `max_angle_diff = 65°` (so với nửa búp sóng `32.5°`):**  
+> Trên bản đồ `SectorFanLayer`, `beamwidth_deg = 65°` biểu diễn **độ rộng nửa công suất (-3 dB)** nên mỗi bên cánh quạt mở `±32.5°`. Tuy nhiên trong thực tế vận hành 4G LTE, ngoài ranh `-3 dB` vẫn tồn tại **vùng phủ chồng lấn / vùng chuyển giao (handover spillover)** ra tới `±65°` quanh hướng phương vị. Kiểm thử thực tế trên 33 Cell (14/12/2026) cho thấy nếu siết về `32.5°` sẽ chỉ còn 1 luồng ở HCM (mất sạch An Giang, Cần Thơ, Bến Tre), còn giữ `65°` phát hiện đủ **7 luồng** (1 `HIGH`, 6 `MEDIUM`) trên cả 4 tỉnh. Vì vậy API giữ mặc định `65°` (cho phép override qua query `?max_angle_diff=32.5` nếu cần lọc chặt trong lõi cánh quạt).
 
 #### Công thức chấm điểm `impact_score` (thang `0..1`)
 - `proximity_factor = clamp(1 - distance_m / radius_meters, 0, 1)` (trọng số `0.35`).

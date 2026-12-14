@@ -7,9 +7,9 @@
 | Đề tài | Dự báo khu vực có nguy cơ suy giảm chất lượng mạng |
 | Phụ trách | Võ Ngọc Quý – Web GIS Engineer & QA |
 | Giai đoạn | Tuần 7 – 14/12/2026 |
-| Phiên bản | 1.3 – Chờ review |
+| Phiên bản | 1.3 – Đã merge PR #52 |
 | PR Tuần 5 | #39 – `feature/quy-degraded-zone-layer` |
-| PR Tuần 7 | Chờ tạo Pull Request – `feature/quy-domino-flow-layer` |
+| PR Tuần 7 | #52 – `feature/quy-domino-flow-layer` |
 
 
 ## 1. Mục tiêu và phạm vi
@@ -319,9 +319,11 @@ DominoFlowLayer chịu trách nhiệm trực quan hóa dữ liệu đã được
 | Hàm gọi API | `getDominoFlow()` |
 | Hàm chuẩn hóa | `extractDominoArrowsForMap()` |
 | Bán kính tìm kiếm mặc định | 3000 m |
-| Ngưỡng lệch góc mặc định | 65 độ |
+| Ngưỡng lệch góc mặc định | 65 độ *(mỗi bên quanh Azimuth — vùng chồng lấn / chuyển giao)* |
 | Nguồn PostgreSQL | `PostgreSQL_PostGIS` |
 | Nguồn dự phòng | `Fallback_Seed_Dataset` |
+
+> **Giải thích đối chiếu hình học với `SectorFanLayer`:** Cánh quạt phủ sóng vẽ theo `beamwidth = 65°` (`±32.5°` lõi -3 dB), còn API Domino dùng `max_angle_diff = 65°` để quét thêm vùng chồng lấn chuyển giao ngoài rìa cánh quạt (ví dụ luồng `SIM-06-12-AGG → 4G-CPH070M12-AGG` lệch ~`60.7°–60.8°`). Nhờ vậy hệ thống giữ đủ **7 luồng** trên cả 4 tỉnh thay vì tụt còn 1 luồng nếu siết về `32.5°`.
 
 Backend sử dụng PostGIS ST_DWithin kết hợp ST_Azimuth để xác định các cặp Cell thuộc những trạm lân cận có nguy cơ lan truyền.
 
