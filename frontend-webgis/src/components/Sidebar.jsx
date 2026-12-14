@@ -6,6 +6,7 @@
 
 import { useMemo, useState } from "react";
 import { predictVnptCellRisk } from "../services/api";
+import TimeToBreachCard from "./TimeToBreachCard";
 import "./Sidebar.css";
 
 // Danh sách các nút lọc theo Tỉnh (CTO - Cần Thơ, BTE - Bến Tre, AGG - An Giang, HCM - TP.HCM)
@@ -76,7 +77,59 @@ function formatDateTime(value) {
   return date.toLocaleString("vi-VN", { hour12: false });
 }
 
-// Hàm ánh xạ mã chẩn đoán (RRC, S1, E-RAB, NONE) sang nhãn hiển thị và lớp màu
+// Bang chuyen ma tinh 3 ky tu sang ten Tinh/Thanh pho day du de nguoi dung de doc
+const PROVINCE_FULL_NAME = {
+  CTO: "Cần Thơ (CTO)",
+  BTE: "Bến Tre (BTE)",
+  AGG: "An Giang (AGG)",
+  HCM: "TP. Hồ Chí Minh (HCM)",
+};
+
+function getProvinceFullName(code) {
+  const key = String(code || "").toUpperCase();
+  return PROVINCE_FULL_NAME[key] || (key ? `Tỉnh/Thành (${key})` : "Chưa xác định");
+}
+
+// Phac do 4 buoc xu ly chuan dong bo voi diagnosisController.js cua Vo Anh Thao
+function getPlaybookSteps(diagnosisData) {
+  if (Array.isArray(diagnosisData?.playbook_steps) && diagnosisData.playbook_steps.length > 0) {
+    return diagnosisData.playbook_steps;
+  }
+
+  const code = String(diagnosisData?.diagnosis || "NONE").toUpperCase();
+  if (code === "RRC") {
+    return [
+      "Kiểm tra cảnh báo RRC và KPI của Cell bị suy giảm.",
+      "Kiểm tra tình trạng ăng-ten, cáp kết nối và thiết bị RRU tại hiện trường.",
+      "Đo kiểm chất lượng tín hiệu và xác minh vùng phủ của Cell.",
+      "Đối chiếu lại KPI sau khi xử lý và xác nhận kết quả.",
+    ];
+  }
+  if (code === "S1") {
+    return [
+      "Kiểm tra cảnh báo S1 của các Cell thuộc cùng trạm eNodeB.",
+      "Kiểm tra kết nối truyền dẫn giữa eNodeB và mạng lõi.",
+      "Kiểm tra thiết bị truyền dẫn, cáp quang và nguồn điện tại trạm.",
+      "Xác minh trạng thái báo hiệu S1 và theo dõi KPI sau xử lý.",
+    ];
+  }
+  if (code === "E-RAB") {
+    return [
+      "Kiểm tra tỷ lệ rớt kết nối và bộ đếm E-RAB bất thường.",
+      "Phân tích nhật ký kết nối và mức sử dụng tài nguyên mạng.",
+      "Rà soát cấu hình E-RAB và đề xuất điều chỉnh nếu cần thiết.",
+      "Theo dõi tỷ lệ rớt kết nối và đánh giá lại KPI.",
+    ];
+  }
+  return [
+    "Kiểm tra lại chỉ số CSSR và Service Drop trong 12 giờ gần nhất.",
+    "Đối chiếu trạng thái 2 Cell còn lại trên cùng trạm eNodeB.",
+    "Theo dõi diễn biến tải lưu lượng và dự báo Time-to-Breach.",
+    "Tiếp tục giám sát định kỳ hoặc tạo cảnh báo nếu KPI vượt ngưỡng.",
+  ];
+}
+
+// Hàm ánh xạ mã chẩn đoán (RRC, S1, E-RAB, NONE) kèm mô tả thực tế tiếng Việt phổ thông
 function getDiagnosisMeta(diagnosisData) {
   const code = String(diagnosisData?.diagnosis || "NONE").toUpperCase();
   const isAnomaly = Boolean(diagnosisData?.is_anomaly);
@@ -84,21 +137,21 @@ function getDiagnosisMeta(diagnosisData) {
   if (code === "S1") {
     return {
       code: "S1",
-      label: "Lỗi truyền dẫn / Báo hiệu S1",
+      label: "Nghi đứt truyền dẫn hoặc lỗi nguồn cả trạm",
       badgeClass: "diag-s1",
     };
   }
   if (code === "RRC") {
     return {
       code: "RRC",
-      label: "Lỗi vô tuyến / Kết nối RRC",
+      label: "Lỗi sóng cục bộ tại 1 hướng ăng-ten",
       badgeClass: "diag-rrc",
     };
   }
   if (code === "E-RAB") {
     return {
       code: "E-RAB",
-      label: "Lỗi rớt kênh lưu lượng E-RAB",
+      label: "Quá tải kết nối người dùng, có thể chỉnh cấu hình từ xa",
       badgeClass: "diag-erab",
     };
   }
@@ -111,7 +164,7 @@ function getDiagnosisMeta(diagnosisData) {
   }
   return {
     code: "NONE",
-    label: "Mạng vận hành ổn định",
+    label: "Mạng đang vận hành ổn định",
     badgeClass: "diag-normal",
   };
 }
@@ -139,6 +192,8 @@ const Sidebar = ({
   onSelectPriorityCell,
   diagnosisData = null,
   diagnosisLoading = false,
+  ttbData = null,
+  ttbLoading = false,
   loading = false,
   dataSource = "MOCK",
 }) => {
@@ -365,106 +420,198 @@ const Sidebar = ({
 
       {/* Vùng cuộn hiển thị Panel chẩn đoán Cell đang chọn (#8) + Nội dung Tab hiện tại */}
       <div className="sidebar-scroll-body">
-        {/* PANEL CHẨN ĐOÁN NGUYÊN NHÂN LỖI CELL (#8 - ĐỒNG BỘ HỢP ĐỒNG TÀI LIỆU 04) */}
+               {/* PANEL CHẨN ĐOÁN NGUYÊN NHÂN LỖI CELL (#8 + PLAYBOOK #2a + TIME-TO-BREACH #7) */}
         {selectedStation && (
-          <section className="diagnosis-panel">
-            <div className="diagnosis-panel-header">
-              <div>
-                <div className="diagnosis-panel-kicker">PANEL CHẨN ĐOÁN CELL (#8)</div>
-                <h3 className="diagnosis-panel-title">
-                  {diagnosisData?.cell_name ||
-                    selectedStation.cell_name ||
-                    selectedStation.station_code}
-                </h3>
-                <div className="diagnosis-panel-sub">
-                  Trạm eNodeB:{" "}
-                  <strong>
-                    {diagnosisData?.node_name ||
-                      selectedStation.node_name ||
-                      "Chưa xác định"}
-                  </strong>{" "}
-                  ({diagnosisData?.province_code || selectedStation.province_code || "VN"})
-                </div>
-              </div>
-              {onClearSelectedStation && (
-                <button
-                  type="button"
-                  className="diagnosis-close-btn"
-                  onClick={onClearSelectedStation}
-                >
-                  Đóng
-                </button>
-              )}
-            </div>
-
-            {diagnosisLoading && (
-              <p className="diagnosis-loading">Đang chạy cây chẩn đoán nguyên nhân Cell...</p>
-            )}
-
-            {!diagnosisLoading && diagnosisData && diagMeta && (
-              <div className="diagnosis-body">
-                {/* Hàng nhãn chẩn đoán RRC / S1 / E-RAB / NONE và Phương án xử lý */}
-                <div className="diagnosis-badges-row">
-                  <span className={`diag-badge ${diagMeta.badgeClass}`}>
-                    {diagMeta.code}: {diagMeta.label}
-                  </span>
-
-                  {diagnosisData.recommendation ? (
-                    <span
-                      className={`diag-action-badge ${
-                        isFieldRecommendation ? "action-field" : "action-remote"
-                      }`}
-                    >
-                      {diagnosisData.recommendation}
-                    </span>
-                  ) : (
-                    <span className="diag-action-badge action-monitor">
-                      {diagnosisData.is_anomaly ? "Cần theo dõi thêm" : "Vận hành ổn định"}
-                    </span>
-                  )}
-                </div>
-
-                {/* Thông tin phòng phụ trách, phạm vi Cell lỗi cùng trạm và mốc thời gian KPI */}
-                <div className="diagnosis-info-grid">
-                  <div className="diag-info-item">
-                    <span>Phòng phụ trách</span>
-                    <strong>{diagnosisData.department || "Chưa phân công"}</strong>
-                  </div>
-                  <div className="diag-info-item">
-                    <span>Ảnh hưởng cùng trạm</span>
+          <div className="selected-cell-detail-stack">
+            <section className="diagnosis-panel">
+              <div className="diagnosis-panel-header">
+                <div>
+                  <div className="diagnosis-panel-kicker">PANEL CHẨN ĐOÁN CELL (#8 &amp; #2a)</div>
+                  <h3 className="diagnosis-panel-title">
+                    {diagnosisData?.cell_name ||
+                      selectedStation.cell_name ||
+                      selectedStation.station_code}
+                  </h3>
+                  <div className="diagnosis-panel-sub">
+                    Trạm eNodeB:{" "}
                     <strong>
-                      {diagnosisData.affected_cells ?? 0} / {diagnosisData.total_cells ?? 0} Cell
+                      {diagnosisData?.node_name ||
+                        selectedStation.node_name ||
+                        "Chưa xác định"}
                     </strong>
                   </div>
-                  <div className="diag-info-item diag-info-full">
-                    <span>Thời điểm cập nhật KPI</span>
-                    <strong>{formatDateTime(diagnosisData.sta_datetime)}</strong>
-                  </div>
                 </div>
-
-                {/* Cảnh báo khi complete_station_data = false theo yêu cầu Mục 10.4 tài liệu 04 */}
-                {diagnosisData.complete_station_data === false && (
-                  <div className="diagnosis-warning-box">
-                    Chưa đủ dữ liệu so sánh phạm vi ảnh hưởng (trạm chưa đủ 3 Cell cùng khung giờ).
-                  </div>
-                )}
-
-                {/* Lý do chẩn đoán bằng tiếng Việt */}
-                <p className="diagnosis-reason">{diagnosisData.reason}</p>
-
-                {/* Danh sách cờ A4 phát hiện trên Cell nếu có */}
-                {Array.isArray(diagnosisData.a4_flags) && diagnosisData.a4_flags.length > 0 && (
-                  <div className="diagnosis-flags-row">
-                    {diagnosisData.a4_flags.map((flag) => (
-                      <span key={flag} className="diag-flag-pill">
-                        {flag}
-                      </span>
-                    ))}
-                  </div>
+                {onClearSelectedStation && (
+                  <button
+                    type="button"
+                    className="diagnosis-close-btn"
+                    onClick={onClearSelectedStation}
+                  >
+                    Đóng
+                  </button>
                 )}
               </div>
-            )}
-          </section>
+
+              {diagnosisLoading && (
+                <p className="diagnosis-loading">Đang chạy cây chẩn đoán nguyên nhân Cell...</p>
+              )}
+
+              {!diagnosisLoading && diagnosisData && diagMeta && (() => {
+                const provFull = getProvinceFullName(
+                  diagnosisData.province_code || selectedStation.province_code
+                );
+                const latNum = Number(diagnosisData.latitude ?? selectedStation.latitude);
+                const lngNum = Number(diagnosisData.longitude ?? selectedStation.longitude);
+                const hasCoords = Number.isFinite(latNum) && Number.isFinite(lngNum);
+                const googleMapsUrl =
+                  diagnosisData.google_maps_url ||
+                  (hasCoords
+                    ? `https://www.google.com/maps/dir/?api=1&destination=${latNum},${lngNum}`
+                    : null);
+                const cssrVal = diagnosisData.kpi?.cssr ?? selectedStation.cssr;
+                const dropVal =
+                  diagnosisData.kpi?.service_drop_all ??
+                  selectedStation.service_drop_all ??
+                  selectedStation.packet_loss_rate;
+                const steps = getPlaybookSteps(diagnosisData);
+
+                return (
+                  <div className="diagnosis-body">
+                    {/* Hàng nhãn mã lỗi VNPT (RRC / S1 / E-RAB / NONE) kèm mô tả thực tế dễ hiểu */}
+                    <div className="diagnosis-badges-row">
+                      <span className={`diag-badge ${diagMeta.badgeClass}`}>
+                        {diagMeta.code}: {diagMeta.label}
+                      </span>
+
+                      {diagnosisData.recommendation ? (
+                        <span
+                          className={`diag-action-badge ${
+                            isFieldRecommendation ? "action-field" : "action-remote"
+                          }`}
+                        >
+                          {diagnosisData.recommendation}
+                        </span>
+                      ) : (
+                        <span className="diag-action-badge action-monitor">
+                          {diagnosisData.is_anomaly ? "Cần theo dõi thêm" : "Vận hành ổn định"}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* 2 chỉ số KPI cốt lõi kèm giải thích tiếng Việt phổ thông */}
+                    <div className="diag-kpi-explain-list">
+                      <div className="diag-kpi-explain-item">
+                        <div className="diag-kpi-explain-row">
+                          <strong>CSSR</strong>
+                          <span className="diag-kpi-val">
+                            {cssrVal !== null && cssrVal !== undefined ? `${cssrVal}%` : "--"}
+                          </span>
+                        </div>
+                        <div className="diag-kpi-note">
+                          (Tỷ lệ kết nối thành công, chuẩn &gt;= 95%)
+                        </div>
+                      </div>
+                      <div className="diag-kpi-explain-item">
+                        <div className="diag-kpi-explain-row">
+                          <strong>Service Drop</strong>
+                          <span className="diag-kpi-val">
+                            {dropVal !== null && dropVal !== undefined ? `${dropVal}%` : "--"}
+                          </span>
+                        </div>
+                        <div className="diag-kpi-note">
+                          (Tỷ lệ rớt mạng giữa chừng, chuẩn &lt;= 5%)
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Thông tin phòng phụ trách, phạm vi ảnh hưởng và thời điểm KPI */}
+                    <div className="diagnosis-info-grid">
+                      <div className="diag-info-item">
+                        <span>Phòng phụ trách</span>
+                        <strong>{diagnosisData.department || "Chưa phân công"}</strong>
+                      </div>
+                      <div className="diag-info-item">
+                        <span>Ảnh hưởng cùng trạm</span>
+                        <strong>
+                          {diagnosisData.affected_cells ?? 0} / {diagnosisData.total_cells ?? 0} Cell
+                        </strong>
+                      </div>
+                      <div className="diag-info-item diag-info-full">
+                        <span>Thời điểm cập nhật KPI</span>
+                        <strong>{formatDateTime(diagnosisData.sta_datetime)}</strong>
+                      </div>
+                    </div>
+
+                    {/* Địa điểm Tỉnh/Thành, tọa độ trạm và nút Mở Google Maps chỉ đường */}
+                    <div className="diag-location-box">
+                      <div className="diag-location-line">
+                        <span>Địa điểm:</span> <strong>{provFull}</strong>
+                      </div>
+                      <div className="diag-location-line">
+                        <span>Tọa độ trạm:</span>{" "}
+                        <strong>
+                          {hasCoords
+                            ? `${latNum.toFixed(4)}, ${lngNum.toFixed(4)}`
+                            : "Chưa có tọa độ"}
+                        </strong>
+                      </div>
+                      {googleMapsUrl && (
+                        <a
+                          href={googleMapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="diag-gmaps-btn"
+                        >
+                          Mở Google Maps chỉ đường tới trạm
+                        </a>
+                      )}
+                    </div>
+
+                    {/* Cảnh báo khi complete_station_data = false theo yêu cầu Mục 10.4 tài liệu 04 */}
+                    {diagnosisData.complete_station_data === false && (
+                      <div className="diagnosis-warning-box">
+                        Chưa đủ dữ liệu so sánh phạm vi ảnh hưởng (trạm chưa đủ 3 Cell cùng khung giờ).
+                      </div>
+                    )}
+
+                    {/* Lý do chẩn đoán bằng tiếng Việt */}
+                    <p className="diagnosis-reason">{diagnosisData.reason}</p>
+
+                    {/* Phác đồ 4 bước xử lý đánh số 1-4 (Playbook #2a) */}
+                    <div className="diag-playbook-box">
+                      <div className="diag-playbook-header">
+                        <strong>Hướng dẫn xử lý (4 bước)</strong>
+                        {diagnosisData.estimated_minutes && (
+                          <span className="diag-eta-pill">
+                            Ước lượng: {diagnosisData.estimated_minutes} phút
+                          </span>
+                        )}
+                      </div>
+                      <ol className="diag-playbook-list">
+                        {steps.map((stepText, idx) => (
+                          <li key={idx}>{stepText}</li>
+                        ))}
+                      </ol>
+                    </div>
+
+                    {/* Danh sách cờ A4 phát hiện trên Cell nếu có */}
+                    {Array.isArray(diagnosisData.a4_flags) && diagnosisData.a4_flags.length > 0 && (
+                      <div className="diagnosis-flags-row">
+                        {diagnosisData.a4_flags.map((flag) => (
+                          <span key={flag} className="diag-flag-pill">
+                            {flag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </section>
+
+            {/* Thẻ đồng hồ Time-to-Breach và biểu đồ xu hướng KPI 12 giờ (#7) */}
+            <TimeToBreachCard ttbData={ttbData} loading={ttbLoading} />
+          </div>
         )}
 
         {/* TAB 1 (MỚI #4): Bảng xếp hạng ưu tiên cứu hỏa P1 (Đỏ) / P2 (Cam) / P3 (Vàng) */}
