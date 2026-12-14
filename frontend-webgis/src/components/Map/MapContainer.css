@@ -373,3 +373,277 @@
 }
 
 /* ==================== KẾT THÚC BỔ SUNG TUẦN 6 ==================== */
+/* ==============================================================================
+   BỔ SUNG GIAO DIỆN DOMINO FLOW LAYER
+   Tuần 7 - Tính năng #1
+   Dự án: VNPT NetGuard AIOps
+   Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
+
+   CHỨC NĂNG:
+   - Tạo hiệu ứng chuyển động của luồng lan truyền nguy cơ.
+   - Định dạng đường nét đứt và mũi tên chỉ hướng.
+   - Định dạng Tooltip thông tin nghiệp vụ Domino.
+   - Bổ sung chú giải mức độ ảnh hưởng.
+   - Hỗ trợ hiển thị trên màn hình nhỏ.
+
+   LƯU Ý:
+   - Không ghi đè giao diện Sector Fan Layer.
+   - Không thay đổi các lớp bản đồ hiện có.
+   - Màu sắc luồng được xác định từ impact_score trong component.
+   ============================================================================== */
+
+
+/* ==============================================================================
+   1. HIỆU ỨNG CHUYỂN ĐỘNG LUỒNG DOMINO
+   ============================================================================== */
+
+/* Chu kỳ nét đứt gồm 10px nét liền và 8px khoảng trống.
+   Dịch chuyển âm giúp luồng chạy từ Cell nguồn đến Cell đích. */
+@keyframes dominoFlowAnimation {
+  from {
+    stroke-dashoffset: 0;
+  }
+
+  to {
+    stroke-dashoffset: -18;
+  }
+}
+
+/* Đường lan truyền nguy cơ giữa các Cell. */
+.domino-flow-line {
+  animation: dominoFlowAnimation 1.2s linear infinite;
+  stroke-linecap: round;
+  cursor: pointer;
+}
+
+/* Tăng khả năng nhận diện khi người dùng rê chuột. */
+.domino-flow-line:hover {
+  stroke-opacity: 1;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+
+/* Mũi tên chỉ hướng lan truyền.
+   Không chặn thao tác chuột trên các lớp bản đồ khác. */
+.domino-flow-arrow {
+  pointer-events: none;
+}
+
+
+/* ==============================================================================
+   2. GIAO DIỆN TOOLTIP DOMINO
+   ============================================================================== */
+
+/* Khung Tooltip riêng, không ảnh hưởng Tooltip Sector. */
+.leaflet-tooltip.domino-flow-tooltip {
+  max-width: min(320px, 75vw);
+  padding: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.97);
+  color: #e2e8f0;
+  box-shadow: 0 6px 20px rgba(2, 6, 23, 0.55);
+  white-space: normal;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* Đồng bộ màu mũi nhọn phía dưới Tooltip. */
+.leaflet-tooltip-top.domino-flow-tooltip::before {
+  border-top-color: rgba(15, 23, 42, 0.97);
+}
+
+/* Nội dung tổng thể của Tooltip. */
+.domino-tooltip-content {
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Tiêu đề mức độ nguy cơ.
+   Màu đỏ hoặc cam được truyền trực tiếp từ component. */
+.domino-tooltip-title {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+/* Thông tin Cell nguồn và Cell đích. */
+.domino-tooltip-route {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  color: #f8fafc;
+  font-size: 11px;
+}
+
+
+/* ==============================================================================
+   3. BỐ CỤC THÔNG SỐ NGHIỆP VỤ DOMINO
+   ============================================================================== */
+
+/* Hiển thị bốn thông số nghiệp vụ theo bố cục hai cột. */
+.domino-tooltip-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* Khung hiển thị từng thông số. */
+.domino-tooltip-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.15);
+  border-radius: 6px;
+  background: rgba(30, 41, 59, 0.85);
+}
+
+/* Tên thông số nghiệp vụ. */
+.domino-tooltip-grid span {
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+/* Giá trị thông số nghiệp vụ. */
+.domino-tooltip-grid strong {
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Nội dung giải thích nguy cơ lan truyền bằng tiếng Việt. */
+.domino-tooltip-description {
+  margin-top: 10px;
+  padding: 8px;
+  border-left: 3px solid #38bdf8;
+  border-radius: 4px;
+  background: rgba(14, 165, 233, 0.08);
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+
+/* ==============================================================================
+   4. CHÚ GIẢI LUỒNG DOMINO
+   ============================================================================== */
+
+/* Nhóm chú giải riêng cho lớp Domino. */
+.domino-legend {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+/* Tiêu đề nhóm chú giải Domino. */
+.domino-legend-title {
+  margin-bottom: 6px;
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Ký hiệu đường lan truyền trong chú giải. */
+.domino-legend-line {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 24px;
+  height: 0;
+  margin-right: 4px;
+  border-top: 3px dashed currentColor;
+}
+
+/* Mũi tên chỉ hướng trong chú giải. */
+.domino-legend-line::after {
+  position: absolute;
+  top: -5px;
+  right: -2px;
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid currentColor;
+  content: "";
+}
+
+/* Nguy cơ lan truyền cao: impact_score >= 0.75. */
+.domino-legend-high {
+  color: #ff3b5c;
+}
+
+/* Nguy cơ lan truyền trung bình: từ 0.40 đến dưới 0.75. */
+.domino-legend-medium {
+  color: #f59e0b;
+}
+
+/* Nội dung giải thích ý nghĩa của mũi tên. */
+.domino-legend-description {
+  margin-top: 6px;
+  color: #94a3b8;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+/* Trạng thái tải dữ liệu Domino. */
+.domino-data-status {
+  margin-bottom: 6px;
+  color: #cbd5e1;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+
+/* ==============================================================================
+   5. HỖ TRỢ HIỂN THỊ TRÊN MÀN HÌNH NHỎ
+   ============================================================================== */
+
+@media (max-width: 768px) {
+
+  /* Thu gọn Tooltip để hạn chế che khuất bản đồ. */
+  .leaflet-tooltip.domino-flow-tooltip {
+    max-width: min(260px, 75vw);
+    padding: 8px;
+  }
+
+  .domino-tooltip-title {
+    font-size: 12px;
+  }
+
+  .domino-tooltip-grid {
+    gap: 4px;
+  }
+
+  .domino-tooltip-grid > div {
+    padding: 5px;
+  }
+
+  .domino-tooltip-description {
+    font-size: 10px;
+  }
+
+  .domino-legend-description {
+    font-size: 10px;
+  }
+}
+
+
+/* ==============================================================================
+   6. HỖ TRỢ NGƯỜI DÙNG HẠN CHẾ CHUYỂN ĐỘNG
+   ============================================================================== */
+
+/* Tắt hiệu ứng chuyển động nếu người dùng bật chế độ
+   giảm chuyển động trong hệ điều hành hoặc trình duyệt. */
+@media (prefers-reduced-motion: reduce) {
+  .domino-flow-line {
+    animation: none;
+  }
+}
+
+
+/* ==============================================================================
+   KẾT THÚC BỔ SUNG CSS TUẦN 7
+   Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
+   ============================================================================== */
