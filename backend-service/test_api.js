@@ -693,6 +693,121 @@ async function runTests() {
         );
 
         // ======================================================================
+        // KIỂM THỬ MODULE HIỆU ỨNG DOMINO LAN TRUYỀN NGHẼN SÓNG (TÍNH NĂNG #1 - TUẦN 7)
+        // Phụ trách: Đỗ Ngọc Lân (Full-stack API Không gian - PostGIS)
+        // ======================================================================
+
+        // Test #1.1: Phân tích toàn mạng luồng Domino trong bán kính 3000m (fallback 33 Cell)
+        const resDominoAll = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/domino?radius=3000',
+            method: 'GET'
+        });
+        const dominoFlows = resDominoAll.body?.flows || [];
+        const dominoFeatures = resDominoAll.body?.data?.features || [];
+        const validDominoSchema =
+            dominoFlows.length > 0 &&
+            dominoFlows.length === dominoFeatures.length &&
+            dominoFlows.every(
+                (f) =>
+                    typeof f.source_cell === 'string' &&
+                    typeof f.target_cell === 'string' &&
+                    typeof f.impact_score === 'number' &&
+                    f.impact_score >= 0 &&
+                    f.impact_score <= 1 &&
+                    typeof f.predicted_load_delta_pct === 'number' &&
+                    f.predicted_load_delta_pct > 0 &&
+                    typeof f.source_lat === 'number' &&
+                    typeof f.source_lng === 'number' &&
+                    typeof f.target_lat === 'number' &&
+                    typeof f.target_lng === 'number' &&
+                    typeof f.distance_m === 'number' &&
+                    f.distance_m <= 3000 &&
+                    f.geometry?.type === 'LineString' &&
+                    Array.isArray(f.geometry?.coordinates) &&
+                    f.geometry.coordinates.length === 2
+            );
+        const sortedDominoByImpact = dominoFlows.every(
+            (f, idx) => idx === 0 || dominoFlows[idx - 1].impact_score >= f.impact_score
+        );
+
+        assert(
+            resDominoAll.statusCode === 200 &&
+            resDominoAll.body.status === 'success' &&
+            resDominoAll.body.data?.type === 'FeatureCollection' &&
+            dominoFlows.length === 7 &&
+            validDominoSchema &&
+            sortedDominoByImpact,
+            'GET /api/spatial/domino?radius=3000 tra ve 7 luong Domino GeoJSON LineString voi impact_score 0..1 va predicted_load_delta_pct hop le'
+        );
+
+        // Test #1.2: Lọc luồng Domino tại TP.HCM (?province=HCM&radius=3000)
+        const resDominoHcm = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/domino?province=HCM&radius=3000',
+            method: 'GET'
+        });
+        const hcmFlows = resDominoHcm.body?.flows || [];
+        assert(
+            resDominoHcm.statusCode === 200 &&
+            resDominoHcm.body.status === 'success' &&
+            hcmFlows.length === 1 &&
+            hcmFlows[0].source_cell === 'SIM-07-12-HCM' &&
+            hcmFlows[0].target_cell === 'SIM-08-13-HCM' &&
+            hcmFlows[0].impact_score >= 0.75 &&
+            hcmFlows[0].impact_level === 'HIGH' &&
+            hcmFlows[0].impact_color === '#ff3b5c',
+            'GET /api/spatial/domino?province=HCM&radius=3000 phat hien dung luong Domino HIGH tu SIM-07-12-HCM sang SIM-08-13-HCM'
+        );
+
+        // Test #1.3: Lọc luồng Domino tại Cần Thơ (?province=CTO&radius=3000)
+        const resDominoCto = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/domino?province=CTO&radius=3000',
+            method: 'GET'
+        });
+        const ctoFlows = resDominoCto.body?.flows || [];
+        assert(
+            resDominoCto.statusCode === 200 &&
+            resDominoCto.body.status === 'success' &&
+            ctoFlows.length === 2 &&
+            ctoFlows.every((f) => f.source_province_code === 'CTO' && f.distance_m <= 1100),
+            'GET /api/spatial/domino?province=CTO&radius=3000 loc dung 2 luong Domino doi dien tai Can Tho'
+        );
+
+        // Test #1.4: Bắt lỗi HTTP 400 khi radius, max_angle_diff hoặc min_impact không hợp lệ
+        const resDominoBadRadius = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/domino?radius=-500',
+            method: 'GET'
+        });
+        const resDominoBadAngle = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/domino?max_angle_diff=250',
+            method: 'GET'
+        });
+        const resDominoBadImpact = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/domino?min_impact=1.5',
+            method: 'GET'
+        });
+        assert(
+            resDominoBadRadius.statusCode === 400 &&
+            resDominoBadRadius.body.status === 'error' &&
+            resDominoBadAngle.statusCode === 400 &&
+            resDominoBadAngle.body.status === 'error' &&
+            resDominoBadImpact.statusCode === 400 &&
+            resDominoBadImpact.body.status === 'error',
+            'GET /api/spatial/domino bat loi 400 khi radius, max_angle_diff hoac min_impact khong hop le'
+        );
+
+        // ======================================================================
         // KIỂM THỬ MODULE TIME-TO-BREACH T+1H, T+3H (TÍNH NĂNG #7 - TUẦN 7)
         // Phụ trách: Nguyễn Ngọc Duy (Tech Lead & Backend Gateway)
         // ======================================================================

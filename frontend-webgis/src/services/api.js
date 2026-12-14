@@ -1446,6 +1446,626 @@ export const getPriorityRanking = async (provinceOrParams = 'ALL', options = {})
 export const fetchPriorityRanking = getPriorityRanking;
 
 /**
+ * ------------------------------------------------------------------------------
+ * 17. TÍNH NĂNG #1 (TUẦN 7): DỮ LIỆU DỰ PHÒNG & API HIỆU ỨNG DOMINO (BÀN GIAO VÕ NGỌC QUÝ)
+ * ------------------------------------------------------------------------------
+ * Gọi API: GET /api/spatial/domino?province=...&radius=3000
+ * Tự động tính toán luồng Domino dự phòng từ bộ 33 Cell v2 khi Backend tắt.
+ */
+export const DOMINO_IMPACT_COLOR_MAP = {
+    HIGH: '#ff3b5c',
+    MEDIUM: '#f59e0b',
+    LOW: '#38bdf8'
+};
+
+export const DOMINO_IMPACT_LABEL_VN_MAP = {
+    HIGH: 'Nguy cơ lan truyền cao',
+    MEDIUM: 'Nguy cơ lan truyền trung bình',
+    LOW: 'Nguy cơ lan truyền thấp'
+};
+
+const haversineMetersOffline = (lat1, lng1, lat2, lng2) => {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const R = 6371008.8;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) *
+            Math.cos(toRad(lat2)) *
+            Math.sin(dLng / 2) *
+            Math.sin(dLng / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+const forwardBearingOffline = (lat1, lng1, lat2, lng2) => {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const toDeg = (rad) => (rad * 180) / Math.PI;
+    const p1 = toRad(lat1);
+    const p2 = toRad(lat2);
+    const dLng = toRad(lng2 - lng1);
+    const y = Math.sin(dLng) * Math.cos(p2);
+    const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dLng);
+    return (toDeg(Math.atan2(y, x)) + 360) % 360;
+};
+
+const circularAngleDiffOffline = (angleA, angleB) => {
+    const diff = (((Number(angleA) - Number(angleB)) % 360) + 540) % 360 - 180;
+    return Math.abs(diff);
+};
+
+const buildOfflineDominoResponse = (queryParams = {}) => {
+    const radiusMeters =
+        Number(queryParams.radius) > 0 && Number(queryParams.radius) <= 50000
+            ? Number(queryParams.radius)
+            : 3000;
+    const maxAngleDiffDeg =
+        Number(queryParams.max_angle_diff) > 0 && Number(queryParams.max_angle_diff) <= 180
+            ? Number(queryParams.max_angle_diff)
+            : 65;
+    const minImpactScore =
+        Number(queryParams.min_impact) >= 0 && Number(queryParams.min_impact) <= 1
+            ? Number(queryParams.min_impact)
+            : 0;
+    const provFilter = String(queryParams.province || queryParams.province_code || '')
+        .trim()
+        .toUpperCase();
+    const cellFilter = String(queryParams.cell_name || '').trim().toUpperCase();
+    const parsedLimit = parseInt(queryParams.limit || '100', 10);
+    const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 100;
+
+    const sources = OFFLINE_VNPT_CELLS_V2.filter((cell) => {
+        const isEligible =
+            String(cell.coverage_issue).toUpperCase() === 'CONGESTION' ||
+            String(cell.a1_rule_group).toUpperCase() === 'A1_RULE_VH';
+        if (!isEligible) return false;
+
+        if (provFilter && provFilter !== 'ALL') {
+            const matchesProv =
+                cell.province_code.toUpperCase() === provFilter ||
+                cell.cell_name.slice(-3).toUpperCase() === provFilter ||
+                cell.province.toUpperCase().includes(provFilter);
+            if (!matchesProv) return false;
+        }
+        if (cellFilter && cell.cell_name.toUpperCase() !== cellFilter) {
+            return false;
+        }
+        return true;
+    });
+
+    const flows = [];
+    sources.forEach((a) => {
+        OFFLINE_VNPT_CELLS_V2.forEach((b) => {
+            if (b.node_name.toUpperCase() === a.node_name.toUpperCase()) return;
+            const distanceM = Number(
+                haversineMetersOffline(a.latitude, a.longitude, b.latitude, b.longitude).toFixed(1)
+            );
+            if (distanceM <= 0 || distanceM > radiusMeters) return;
+
+            const bearingAb = Number(
+                forwardBearingOffline(a.latitude, a.longitude, b.latitude, b.longitude).toFixed(1)
+            );
+            const sourceAngleDiff = Number(
+                circularAngleDiffOffline(a.azimuth_deg, bearingAb).toFixed(1)
+            );
+            const targetAngleDiff = Number(
+                circularAngleDiffOffline(b.azimuth_deg, (bearingAb + 180) % 360).toFixed(1)
+            );
+            if (sourceAngleDiff > maxAngleDiffDeg || targetAngleDiff > maxAngleDiffDeg) return;
+
+            const azimuthDiffDeg = Number(((sourceAngleDiff + targetAngleDiff) / 2).toFixed(1));
+            const opposingAzimuthDiffDeg = Number(
+                circularAngleDiffOffline(a.azimuth_deg, (b.azimuth_deg + 180) % 360).toFixed(1)
+            );
+
+            const proximityFactor = Math.max(0, Math.min(1, 1 - distanceM / radiusMeters));
+            const alignmentFactor = Math.max(0, Math.min(1, 1 - azimuthDiffDeg / maxAngleDiffDeg));
+            const sourceSeverityFactor =
+                a.coverage_issue === 'CONGESTION'
+                    ? Math.min(1, Math.max(0.65, a.traffic_percent_hour / 500.0))
+                    : Math.min(
+                          1,
+                          Math.max(0.55, (100.0 - a.cssr) / 15.0 + a.service_drop_all / 20.0) +
+                              (a.coverage_issue === 'COVERAGE_HOLE' ? 0.15 : 0)
+                      );
+            const hasHandoverFlag = (a.a4_flags || []).some(
+                (flag) => flag === 'A4_hoprepfailure' || flag === 'A4_hoexefailure'
+            );
+            const targetLoadPressure = Math.min(1, Math.max(0, b.traffic_percent_hour / 120.0));
+            const handoverPressureFactor = hasHandoverFlag
+                ? Math.min(1, 0.55 + 0.45 * targetLoadPressure)
+                : Math.min(1, 0.4 * targetLoadPressure + (b.is_anomaly ? 0.35 : 0.1));
+
+            const impactScore = Number(
+                Math.min(
+                    1,
+                    Math.max(
+                        0,
+                        0.35 * proximityFactor +
+                            0.3 * alignmentFactor +
+                            0.2 * sourceSeverityFactor +
+                            0.15 * handoverPressureFactor
+                    )
+                ).toFixed(4)
+            );
+
+            if (impactScore < minImpactScore) return;
+
+            const impactLevel = impactScore >= 0.75 ? 'HIGH' : impactScore >= 0.4 ? 'MEDIUM' : 'LOW';
+            const spilloverRatio = (a.coverage_issue === 'CONGESTION' ? 0.3 : 0.22) * impactScore;
+            const predictedSpilloverGb = Number((a.traffic_gb * spilloverRatio).toFixed(2));
+            const predictedLoadDeltaPct = Number(
+                Math.min(100, (predictedSpilloverGb / Math.max(1.0, b.traffic_gb)) * 100).toFixed(1)
+            );
+            const predictedTargetTrafficGb = Number((b.traffic_gb + predictedSpilloverGb).toFixed(2));
+            const predictedTargetLoadPct = Number(
+                (b.traffic_percent_hour + predictedLoadDeltaPct).toFixed(1)
+            );
+
+            const flowId = `${a.cell_name}__TO__${b.cell_name}`;
+            flows.push({
+                id: flowId,
+                source_cell: a.cell_name,
+                source_node: a.node_name,
+                source_province: a.province,
+                source_province_code: a.province_code,
+                source_lat: a.latitude,
+                source_lng: a.longitude,
+                source_azimuth_deg: a.azimuth_deg,
+                source_beamwidth_deg: a.beamwidth_deg,
+                source_coverage_issue: a.coverage_issue,
+                source_a1_rule_group: a.a1_rule_group,
+                source_traffic_gb: a.traffic_gb,
+                source_traffic_percent_hour: a.traffic_percent_hour,
+                source_a4_flags: a.a4_flags,
+                target_cell: b.cell_name,
+                target_node: b.node_name,
+                target_province: b.province,
+                target_province_code: b.province_code,
+                target_lat: b.latitude,
+                target_lng: b.longitude,
+                target_azimuth_deg: b.azimuth_deg,
+                target_beamwidth_deg: b.beamwidth_deg,
+                target_coverage_issue: b.coverage_issue,
+                target_a1_rule_group: b.a1_rule_group,
+                target_traffic_gb: b.traffic_gb,
+                target_traffic_percent_hour: b.traffic_percent_hour,
+                target_is_anomaly: b.is_anomaly,
+                distance_m: distanceM,
+                distance_meters: distanceM,
+                bearing_ab: bearingAb,
+                source_angle_diff: sourceAngleDiff,
+                target_angle_diff: targetAngleDiff,
+                azimuth_diff_deg: azimuthDiffDeg,
+                opposing_azimuth_diff_deg: opposingAzimuthDiffDeg,
+                has_handover_flag: hasHandoverFlag,
+                impact_score: impactScore,
+                impact_level: impactLevel,
+                impact_label_vn: DOMINO_IMPACT_LABEL_VN_MAP[impactLevel],
+                impact_color: DOMINO_IMPACT_COLOR_MAP[impactLevel],
+                predicted_load_delta_pct: predictedLoadDeltaPct,
+                predicted_spillover_gb: predictedSpilloverGb,
+                predicted_target_traffic_gb: predictedTargetTrafficGb,
+                predicted_target_load_pct: predictedTargetLoadPct,
+                source: {
+                    cell_name: a.cell_name,
+                    node_name: a.node_name,
+                    province: a.province,
+                    province_code: a.province_code,
+                    latitude: a.latitude,
+                    longitude: a.longitude,
+                    position: [a.latitude, a.longitude],
+                    azimuth_deg: a.azimuth_deg,
+                    coverage_issue: a.coverage_issue,
+                    a1_rule_group: a.a1_rule_group
+                },
+                target: {
+                    cell_name: b.cell_name,
+                    node_name: b.node_name,
+                    province: b.province,
+                    province_code: b.province_code,
+                    latitude: b.latitude,
+                    longitude: b.longitude,
+                    position: [b.latitude, b.longitude],
+                    azimuth_deg: b.azimuth_deg,
+                    coverage_issue: b.coverage_issue,
+                    a1_rule_group: b.a1_rule_group
+                },
+                positions: [
+                    [a.latitude, a.longitude],
+                    [b.latitude, b.longitude]
+                ],
+                geometry: {
+                    type: 'LineString',
+                    coordinates: [
+                        [a.longitude, a.latitude],
+                        [b.longitude, b.latitude]
+                    ]
+                }
+            });
+        });
+    });
+
+    flows.sort((x, y) => y.impact_score - x.impact_score || x.distance_m - y.distance_m);
+    const scopedFlows = flows.slice(0, safeLimit);
+
+    const features = scopedFlows.map((flow) => {
+        const { geometry, ...properties } = flow;
+        return {
+            type: 'Feature',
+            id: flow.id,
+            geometry,
+            properties
+        };
+    });
+
+    const uniqueSources = new Set(scopedFlows.map((f) => f.source_cell));
+    const uniqueTargets = new Set(scopedFlows.map((f) => f.target_cell));
+    const avgDeltaPct =
+        scopedFlows.length > 0
+            ? Number(
+                  (
+                      scopedFlows.reduce((sum, f) => sum + f.predicted_load_delta_pct, 0) /
+                      scopedFlows.length
+                  ).toFixed(1)
+              )
+            : 0;
+
+    return {
+        status: 'success',
+        message: `Dữ liệu dự phòng cục bộ: Phát hiện ${scopedFlows.length} luồng Domino lan truyền nghẽn sóng trong bán kính ${radiusMeters} m`,
+        data_source: 'Fallback_Offline_Frontend',
+        is_fallback: true,
+        domino_params: {
+            algorithm: 'Offline Haversine + Opposing Sector Alignment Fallback',
+            radius_meters: radiusMeters,
+            max_angle_diff_deg: maxAngleDiffDeg,
+            source_criteria: 'coverage_issue = CONGESTION OR a1_rule_group = A1_rule_vh'
+        },
+        filters: {
+            province: provFilter || 'ALL',
+            cell_name: cellFilter || '',
+            min_impact: minImpactScore,
+            limit: safeLimit
+        },
+        summary: {
+            total_flows: scopedFlows.length,
+            high_impact_count: scopedFlows.filter((f) => f.impact_level === 'HIGH').length,
+            medium_impact_count: scopedFlows.filter((f) => f.impact_level === 'MEDIUM').length,
+            low_impact_count: scopedFlows.filter((f) => f.impact_level === 'LOW').length,
+            affected_source_cells: uniqueSources.size,
+            affected_target_cells: uniqueTargets.size,
+            max_impact_score: scopedFlows.length > 0 ? scopedFlows[0].impact_score : 0,
+            avg_predicted_load_delta_pct: avgDeltaPct
+        },
+        total_features: features.length,
+        flows: scopedFlows,
+        data: {
+            type: 'FeatureCollection',
+            features
+        }
+    };
+};
+
+/**
+ * Hàm phụ trợ chuẩn hóa GeoJSON LineString / mảng luồng Domino từ getDominoFlow()
+ * sang mảng tọa độ Leaflet [[source_lat, source_lng], [target_lat, target_lng]]
+ * để Võ Ngọc Quý gắn trực tiếp vào DominoFlowLayer.jsx (<Polyline positions={arrow.positions} />).
+ */
+export const extractDominoArrowsForMap = (dominoInput) => {
+    if (!dominoInput) return [];
+
+    if (Array.isArray(dominoInput.flows)) {
+        return dominoInput.flows.map((flow) => ({
+            ...flow,
+            positions:
+                Array.isArray(flow.positions) && flow.positions.length === 2
+                    ? flow.positions
+                    : [
+                          [Number(flow.source_lat), Number(flow.source_lng)],
+                          [Number(flow.target_lat), Number(flow.target_lng)]
+                      ]
+        }));
+    }
+
+    const geojson =
+        dominoInput?.data?.type === 'FeatureCollection' ? dominoInput.data : dominoInput;
+    if (!geojson || !Array.isArray(geojson.features)) {
+        return [];
+    }
+
+    return geojson.features
+        .map((feature) => {
+            const coords = feature?.geometry?.coordinates;
+            if (!Array.isArray(coords) || coords.length < 2) return null;
+            const props = feature.properties || {};
+            const [[srcLng, srcLat], [tgtLng, tgtLat]] = coords;
+            return {
+                ...props,
+                id: feature.id ?? props.id ?? `${props.source_cell}__TO__${props.target_cell}`,
+                source_lat: Number(props.source_lat ?? srcLat),
+                source_lng: Number(props.source_lng ?? srcLng),
+                target_lat: Number(props.target_lat ?? tgtLat),
+                target_lng: Number(props.target_lng ?? tgtLng),
+                positions: [
+                    [Number(srcLat), Number(srcLng)],
+                    [Number(tgtLat), Number(tgtLng)]
+                ]
+            };
+        })
+        .filter(Boolean);
+};
+
+/**
+ * Lấy danh sách luồng lan truyền hiệu ứng Domino giữa các trạm/Cell có hướng quạt đối diện.
+ * Gọi API: GET /api/spatial/domino?province=...&radius=3000
+ * Tự động chuyển sang tập dự phòng 33 Cell cục bộ khi tắt Backend.
+ *
+ * @param {string|Object} provinceOrParams - Mã tỉnh ('ALL'|'CTO'|'BTE'|'AGG'|'HCM')
+ *        hoặc object { province, radius, max_angle_diff, cell_name, min_impact, limit }
+ * @param {Object} options - Tùy chọn bổ sung { radius, max_angle_diff, cell_name, min_impact, limit }
+ */
+export const getDominoFlow = async (provinceOrParams = 'ALL', options = {}) => {
+    const rawParams =
+        typeof provinceOrParams === 'string'
+            ? { province: provinceOrParams, ...options }
+            : provinceOrParams && typeof provinceOrParams === 'object'
+            ? provinceOrParams
+            : {};
+    const queryParams = normalizeFilterParams({ radius: 3000, ...rawParams });
+
+    try {
+        const response = await apiClient.get('/spatial/domino', { params: queryParams });
+        return {
+            ...response.data,
+            is_fallback: false
+        };
+    } catch (error) {
+        if (error.response && error.response.status === 400) {
+            throw error;
+        }
+        return buildOfflineDominoResponse(queryParams);
+    }
+};
+
+export const fetchDominoFlow = getDominoFlow;
+
+/**
+ * ------------------------------------------------------------------------------
+ * 18. TÍNH NĂNG #7 (TUẦN 7): DỰ BÁO TIME-TO-BREACH & XU HƯỚNG 12H (BÀN GIAO MINH TRƯỜNG)
+ * ------------------------------------------------------------------------------
+ * Gọi API: GET /api/analytics/time-to-breach/:cellName
+ * Tự động tính hồi quy tuyến tính dự phòng 12h khớp 100% hợp đồng Backend khi tắt Backend.
+ */
+const getOfflineBreachThresholds = (trafficGb) => {
+    const t = Number(trafficGb) || 0;
+    if (t >= 1) return { cssr: 95.0, service_drop_all: 5.0 };
+    if (t >= 0.1) return { cssr: 90.0, service_drop_all: 10.0 };
+    return { cssr: 75.0, service_drop_all: 20.0 };
+};
+
+const clampPercentOffline = (val) => Number(Math.max(0, Math.min(100, val)).toFixed(2));
+
+const fitLinearSeriesOffline = (series, key) => {
+    const valid = series
+        .map((row, idx) => ({
+            t: idx,
+            y: Number(row[key]),
+            ts: row.sta_datetime
+        }))
+        .filter((pt) => Number.isFinite(pt.y));
+
+    if (valid.length === 0) {
+        return { slope: 0, current: 0, lastTs: new Date(), r2: 0, count: 0 };
+    }
+    if (valid.length < 2) {
+        return {
+            slope: 0,
+            current: valid[valid.length - 1].y,
+            lastTs: new Date(valid[valid.length - 1].ts || Date.now()),
+            r2: 1,
+            count: valid.length
+        };
+    }
+
+    const n = valid.length;
+    const meanT = valid.reduce((s, p) => s + p.t, 0) / n;
+    const meanY = valid.reduce((s, p) => s + p.y, 0) / n;
+    let num = 0;
+    let den = 0;
+    valid.forEach((p) => {
+        const dt = p.t - meanT;
+        num += dt * (p.y - meanY);
+        den += dt * dt;
+    });
+
+    const slope = den > 1e-9 ? num / den : 0;
+    const intercept = meanY - slope * meanT;
+    const ssRes = valid.reduce((s, p) => s + (p.y - (intercept + slope * p.t)) ** 2, 0);
+    const ssTot = valid.reduce((s, p) => s + (p.y - meanY) ** 2, 0);
+    const r2 = ssTot === 0 ? (ssRes < 1e-9 ? 1 : 0) : Math.max(0, Math.min(1, 1 - ssRes / ssTot));
+    const last = valid[n - 1];
+
+    return {
+        slope,
+        current: last.y,
+        lastTs: new Date(last.ts || Date.now()),
+        r2: Number(r2.toFixed(4)),
+        count: n
+    };
+};
+
+const buildOfflineTimeToBreachResponse = (cellName) => {
+    const trimmed = String(cellName || '').trim();
+    const matchedCell = OFFLINE_VNPT_CELLS_V2.find(
+        (c) => c.cell_name.toUpperCase() === trimmed.toUpperCase()
+    );
+
+    const nowMs = Date.now();
+    const series12h = [];
+    const trafficGb = matchedCell ? matchedCell.traffic_gb : 24.5;
+
+    if (matchedCell) {
+        const isDegrading =
+            Boolean(matchedCell.is_anomaly) ||
+            matchedCell.a1_rule_group !== 'NORMAL' ||
+            matchedCell.coverage_issue !== 'NONE';
+        const isCongestion = matchedCell.coverage_issue === 'CONGESTION';
+
+        for (let i = 11; i >= 0; i -= 1) {
+            const step = 11 - i;
+            const staDatetime = new Date(nowMs - i * 3600000).toISOString();
+            let cssr;
+            let drop;
+            if (isDegrading) {
+                const startCssr = isCongestion ? 99.1 : 98.4;
+                const targetCssr = isCongestion ? Math.min(96.4, matchedCell.cssr) : Math.min(95.4, matchedCell.cssr + 2.2);
+                const startDrop = isCongestion ? 0.8 : 1.3;
+                const targetDrop = isCongestion ? Math.max(3.6, matchedCell.service_drop_all + 1.8) : Math.max(4.6, matchedCell.service_drop_all - 0.6);
+                const ratio = step / 11;
+                cssr = clampPercentOffline(startCssr + (targetCssr - startCssr) * ratio);
+                drop = clampPercentOffline(startDrop + (targetDrop - startDrop) * ratio);
+            } else {
+                cssr = clampPercentOffline(matchedCell.cssr);
+                drop = clampPercentOffline(matchedCell.service_drop_all);
+            }
+            series12h.push({
+                sta_datetime: staDatetime,
+                cssr,
+                service_drop_all: drop,
+                traffic_gb: trafficGb
+            });
+        }
+    } else {
+        const isDegrading = /01|03|11|CRA|CTO/i.test(trimmed);
+        for (let i = 11; i >= 0; i -= 1) {
+            const step = 11 - i;
+            const staDatetime = new Date(nowMs - i * 3600000).toISOString();
+            const cssr = isDegrading
+                ? Number((98.2 - step * 0.25).toFixed(2))
+                : Number((98.8 + (step % 3) * 0.1).toFixed(2));
+            const drop = isDegrading
+                ? Number((1.4 + step * 0.28).toFixed(2))
+                : Number((0.8 + (step % 2) * 0.05).toFixed(2));
+            series12h.push({
+                sta_datetime: staDatetime,
+                cssr,
+                service_drop_all: drop,
+                traffic_gb: trafficGb
+            });
+        }
+    }
+
+    const thresholds = getOfflineBreachThresholds(trafficGb);
+    const cssrFit = fitLinearSeriesOffline(series12h, 'cssr');
+    const dropFit = fitLinearSeriesOffline(series12h, 'service_drop_all');
+
+    const tPlus1h = {
+        cssr: clampPercentOffline(cssrFit.current + cssrFit.slope * 1),
+        service_drop_all: clampPercentOffline(dropFit.current + dropFit.slope * 1)
+    };
+    const tPlus3h = {
+        cssr: clampPercentOffline(cssrFit.current + cssrFit.slope * 3),
+        service_drop_all: clampPercentOffline(dropFit.current + dropFit.slope * 3)
+    };
+
+    const candidates = [];
+    if (cssrFit.count >= 3) {
+        if (cssrFit.current < thresholds.cssr) {
+            candidates.push({ hours_to_breach: 0, kpi: 'cssr', confidence: cssrFit.r2, lastTs: cssrFit.lastTs });
+        } else if (cssrFit.slope < -1e-9) {
+            const h = (thresholds.cssr - cssrFit.current) / cssrFit.slope;
+            if (Number.isFinite(h) && h >= 0) {
+                candidates.push({ hours_to_breach: Number(h.toFixed(2)), kpi: 'cssr', confidence: cssrFit.r2, lastTs: cssrFit.lastTs });
+            }
+        }
+    }
+    if (dropFit.count >= 3) {
+        if (dropFit.current > thresholds.service_drop_all) {
+            candidates.push({ hours_to_breach: 0, kpi: 'service_drop_all', confidence: dropFit.r2, lastTs: dropFit.lastTs });
+        } else if (dropFit.slope > 1e-9) {
+            const h = (thresholds.service_drop_all - dropFit.current) / dropFit.slope;
+            if (Number.isFinite(h) && h >= 0) {
+                candidates.push({ hours_to_breach: Number(h.toFixed(2)), kpi: 'service_drop_all', confidence: dropFit.r2, lastTs: dropFit.lastTs });
+            }
+        }
+    }
+
+    candidates.sort((a, b) => a.hours_to_breach - b.hours_to_breach);
+    const winner = candidates[0] || null;
+    const hoursToBreach = winner ? winner.hours_to_breach : null;
+    const severity =
+        hoursToBreach !== null && hoursToBreach <= 2
+            ? 'CRITICAL'
+            : hoursToBreach !== null && hoursToBreach <= 6
+            ? 'WARNING'
+            : 'SAFE';
+    const breachAt = winner
+        ? new Date(winner.lastTs.getTime() + winner.hours_to_breach * 3600000).toISOString()
+        : null;
+
+    return {
+        status: 'success',
+        message: `Dự báo Time-to-Breach cho Cell ${trimmed} (dự phòng Offline khi tắt Backend)`,
+        data_source: 'Fallback_Offline_Frontend',
+        history_source: 'Fallback_Offline_Series12h',
+        is_fallback: true,
+        data: {
+            cell_name: trimmed,
+            hours_to_breach: hoursToBreach,
+            kpi: winner ? winner.kpi : null,
+            breach_at: breachAt,
+            confidence: winner ? winner.confidence : Math.max(cssrFit.r2, dropFit.r2),
+            severity,
+            thresholds,
+            t_plus_1h: tPlus1h,
+            t_plus_3h: tPlus3h,
+            series_12h: series12h
+        },
+        evaluated_at: new Date().toISOString()
+    };
+};
+
+/**
+ * Dự báo thời gian chạm ngưỡng cảnh báo (Time-to-Breach), KPI T+1h, T+3h và chuỗi xu hướng 12 giờ.
+ * Gọi API: GET /api/analytics/time-to-breach/:cellName
+ * - Khi Backend đang bật và trả lỗi nghiệp vụ 400 / 404 / 422: giữ nguyên lỗi cho UI xử lý.
+ * - Khi tắt Backend hoặc lỗi kết nối / 500: trả dữ liệu dự phòng 12h khớp 100% hợp đồng Backend.
+ *
+ * @param {string|Object} cellNameOrObj - Mã Cell (VD: '4G-CRA032M11-CTO') hoặc object Cell
+ */
+export const getTimeToBreach = async (cellNameOrObj) => {
+    const rawName =
+        typeof cellNameOrObj === 'string'
+            ? cellNameOrObj
+            : cellNameOrObj?.cell_name || cellNameOrObj?.properties?.cell_name || '';
+    const trimmedCellName = String(rawName).trim();
+
+    if (!trimmedCellName || trimmedCellName.length < 3 || trimmedCellName.length > 60) {
+        const validationError = new Error('Mã Cell (cellName) không hợp lệ (từ 3 đến 60 ký tự)');
+        validationError.statusCode = 400;
+        throw validationError;
+    }
+
+    try {
+        const response = await apiClient.get(
+            `/analytics/time-to-breach/${encodeURIComponent(trimmedCellName)}`
+        );
+        return {
+            ...response.data,
+            is_fallback: false
+        };
+    } catch (error) {
+        if (error.response && [400, 404, 422].includes(error.response.status)) {
+            throw error;
+        }
+        return buildOfflineTimeToBreachResponse(trimmedCellName);
+    }
+};
+
+export const fetchTimeToBreach = getTimeToBreach;
+
+/**
  * Kiểm tra trạng thái hoạt động của máy chủ Backend
  * Gọi API: GET /api/health
  */
