@@ -1,3 +1,4 @@
+
 /* ==============================================================================
    ĐỊNH DẠNG CSS: KHUNG BẢN ĐỒ WEB GIS & LỚP ĐIỀU KHIỂN NỔI (MAP CONTAINER)
    Phụ trách: Võ Ngọc Quý (Web GIS Engineer)
@@ -11,7 +12,8 @@
   border-radius: 14px;
   overflow: hidden;
   border: 1px solid rgba(56, 189, 248, 0.34);
-  box-shadow: 0 20px 50px rgba(2, 6, 23, 0.72), inset 0 0 0 1px rgba(125, 211, 252, 0.12);
+  box-shadow: 0 20px 50px rgba(2, 6, 23, 0.72),
+    inset 0 0 0 1px rgba(125, 211, 252, 0.12);
   background: #060d19;
 }
 
@@ -27,25 +29,56 @@
   border-width: 0;
   filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));
 }
-.hud-tl { top: 6px; left: 6px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 4px; }
-.hud-tr { top: 6px; right: 6px; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 4px; }
-.hud-bl { bottom: 6px; left: 6px; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 4px; }
-.hud-br { bottom: 6px; right: 6px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 4px; }
+
+.hud-tl {
+  top: 6px;
+  left: 6px;
+  border-top-width: 2px;
+  border-left-width: 2px;
+  border-top-left-radius: 4px;
+}
+
+.hud-tr {
+  top: 6px;
+  right: 6px;
+  border-top-width: 2px;
+  border-right-width: 2px;
+  border-top-right-radius: 4px;
+}
+
+.hud-bl {
+  bottom: 6px;
+  left: 6px;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+  border-bottom-left-radius: 4px;
+}
+
+.hud-br {
+  bottom: 6px;
+  right: 6px;
+  border-bottom-width: 2px;
+  border-right-width: 2px;
+  border-bottom-right-radius: 4px;
+}
 
 /* Làm dịu chấm chú giải phát sáng LED */
 .dot-high {
   background: #ff3b5c;
   box-shadow: 0 0 8px rgba(255, 59, 92, 0.75);
 }
+
 .dot-medium {
   background: #ffb020;
   box-shadow: 0 0 8px rgba(255, 176, 32, 0.75);
 }
+
 .dot-low {
   background: #00e5a0;
   box-shadow: 0 0 8px rgba(0, 229, 160, 0.75);
 }
 
+/* Khung hiển thị bản đồ chính */
 .network-map {
   width: 100%;
   height: 100%;
@@ -54,26 +87,37 @@
   background: #060d19;
 }
 
-/* Chế độ bản đồ 3D Tactical Dark Cyber-Blue giữ đầy đủ màu đường phố/sông ngòi (chỉ áp lên nền tile) */
+/* Chế độ bản đồ 3D Tactical Dark Cyber-Blue
+   Chỉ áp dụng hiệu ứng màu lên nền tile bản đồ */
 .map-wrapper.tactical-dark .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(185deg) brightness(90%) contrast(96%) saturate(130%);
+  filter: invert(100%)
+    hue-rotate(185deg)
+    brightness(90%)
+    contrast(96%)
+    saturate(130%);
 }
 
-/* Chế độ Sa bàn 3D nghiêng (Isometric Command Table) mượt 60fps */
+/* Chế độ Sa bàn 3D nghiêng */
 .map-wrapper.map-3d-active {
-  background: radial-gradient(circle at 50% 80%, rgba(14, 165, 233, 0.22), #040914 72%);
+  background: radial-gradient(
+    circle at 50% 80%,
+    rgba(14, 165, 233, 0.22),
+    #040914 72%
+  );
   perspective: 1400px;
 }
 
 .map-wrapper.map-3d-active .network-map {
   transform: rotateX(18deg) scale(1.06);
   transform-origin: center 58%;
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.45s
+    cubic-bezier(0.22, 1, 0.36, 1);
   box-shadow: 0 28px 60px rgba(2, 132, 199, 0.35);
 }
 
 .map-wrapper .network-map {
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.45s
+    cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Hiệu ứng luồng gói tin chạy trên đường truyền cáp quang liên tỉnh */
@@ -81,6 +125,7 @@
   from {
     stroke-dashoffset: 48;
   }
+
   to {
     stroke-dashoffset: 0;
   }
@@ -88,17 +133,24 @@
 
 .fiber-data-flow {
   animation: fiberFlowAnim 1.4s linear infinite;
-  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.85));
+  filter: drop-shadow(
+    0 0 6px rgba(56, 189, 248, 0.85)
+  );
 }
 
 .fiber-backbone-glow {
-  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.55));
+  filter: drop-shadow(
+    0 0 10px rgba(56, 189, 248, 0.55)
+  );
 }
+
+
 /* ==============================================================================
    BỔ SUNG GIAO DIỆN ĐIỀU KHIỂN BẢN ĐỒ VÀ SECTOR FAN LAYER
    Tuần 6 - Tính năng #6
    Phụ trách bổ sung: Võ Ngọc Quý (Web GIS Engineer)
    ============================================================================== */
+
 
 /* 1. Thanh điều khiển nổi phía trên bản đồ */
 .map-overlay-top {
@@ -117,6 +169,7 @@
 .map-overlay-top > * {
   pointer-events: auto;
 }
+
 
 /* 2. Trạng thái kết nối Backend API */
 .source-pill {
@@ -153,6 +206,7 @@
   background: currentColor;
   box-shadow: 0 0 8px currentColor;
 }
+
 
 /* 3. Định dạng các nút điều khiển bản đồ */
 .map-overlay-top button {
@@ -193,6 +247,7 @@
   color: #ffffff;
   box-shadow: 0 0 12px rgba(14, 165, 233, 0.35);
 }
+
 
 /* 4. Khung chú giải rủi ro phía dưới bản đồ */
 .map-legend,
@@ -244,6 +299,7 @@
   border-radius: 50%;
 }
 
+
 /* 5. Giao diện Popup thông tin Cell và Sector */
 .gis-popup {
   min-width: 210px;
@@ -286,7 +342,8 @@
   font-size: 12px;
 }
 
-/* 6. Hiệu ứng tương tác vùng phủ sóng Sector & Banner trạm đang chọn */
+
+/* 6. Hiệu ứng tương tác vùng phủ sóng Sector */
 .sector-fan {
   cursor: pointer;
   transition: fill-opacity 0.2s ease;
@@ -296,6 +353,7 @@
   fill-opacity: 0.72;
 }
 
+/* Banner thông tin trạm đang được lựa chọn */
 .map-selected-banner {
   position: absolute;
   bottom: 22px;
@@ -333,6 +391,7 @@
   margin-top: 2px;
 }
 
+/* Tooltip thông tin Sector */
 .leaflet-tooltip.sector-fan-tooltip {
   background: rgba(15, 23, 42, 0.94);
   color: #f1f5f9;
@@ -345,6 +404,7 @@
 .leaflet-tooltip.sector-fan-tooltip::before {
   border-top-color: rgba(15, 23, 42, 0.94);
 }
+
 
 /* 7. Điều chỉnh giao diện trên màn hình nhỏ */
 @media (max-width: 768px) {
@@ -372,7 +432,10 @@
   }
 }
 
+
 /* ==================== KẾT THÚC BỔ SUNG TUẦN 6 ==================== */
+
+
 /* ==============================================================================
    BỔ SUNG GIAO DIỆN DOMINO FLOW LAYER
    Tuần 7 - Tính năng #1
@@ -390,6 +453,11 @@
    - Không ghi đè giao diện Sector Fan Layer.
    - Không thay đổi các lớp bản đồ hiện có.
    - Màu sắc luồng được xác định từ impact_score trong component.
+
+   CẬP NHẬT QA - 14/12/2026:
+   - Khắc phục Tooltip bị co hẹp chiều ngang.
+   - Khắc phục lỗi xuống dòng từng ký tự.
+   - Giữ bố cục thông số nghiệp vụ theo hai cột.
    ============================================================================== */
 
 
@@ -433,9 +501,15 @@
    2. GIAO DIỆN TOOLTIP DOMINO
    ============================================================================== */
 
-/* Khung Tooltip riêng, không ảnh hưởng Tooltip Sector. */
+/* Khung Tooltip Domino.
+   Phụ trách sửa lỗi: Võ Ngọc Quý.
+
+   Cố định chiều rộng 320px để tránh Tooltip bị co hẹp.
+   Giới hạn chiều rộng theo kích thước màn hình.
+   Không ảnh hưởng Tooltip của Sector Fan Layer. */
 .leaflet-tooltip.domino-flow-tooltip {
-  max-width: min(320px, 75vw);
+  width: 320px;
+  max-width: 75vw;
   padding: 12px;
   border: 1px solid rgba(56, 189, 248, 0.45);
   border-radius: 10px;
@@ -452,11 +526,13 @@
   border-top-color: rgba(15, 23, 42, 0.97);
 }
 
-/* Nội dung tổng thể của Tooltip. */
+/* Nội dung tổng thể của Tooltip.
+   Hạn chế ngắt chữ không cần thiết. */
 .domino-tooltip-content {
   font-size: 11px;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 /* Tiêu đề mức độ nguy cơ.
@@ -481,7 +557,11 @@
    3. BỐ CỤC THÔNG SỐ NGHIỆP VỤ DOMINO
    ============================================================================== */
 
-/* Hiển thị bốn thông số nghiệp vụ theo bố cục hai cột. */
+/* Hiển thị bốn thông số nghiệp vụ theo bố cục hai cột:
+   - Khoảng cách.
+   - Góc lệch Azimuth.
+   - Điểm ảnh hưởng.
+   - Mức tải dự kiến tăng. */
 .domino-tooltip-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -574,7 +654,8 @@
   color: #ff3b5c;
 }
 
-/* Nguy cơ lan truyền trung bình: từ 0.40 đến dưới 0.75. */
+/* Nguy cơ lan truyền trung bình:
+   impact_score từ 0.40 đến dưới 0.75. */
 .domino-legend-medium {
   color: #f59e0b;
 }
@@ -602,9 +683,11 @@
 
 @media (max-width: 768px) {
 
-  /* Thu gọn Tooltip để hạn chế che khuất bản đồ. */
+  /* Thu gọn Tooltip nhưng vẫn giữ chiều rộng rõ ràng.
+     Tránh tình trạng nội dung xuống dòng từng ký tự. */
   .leaflet-tooltip.domino-flow-tooltip {
-    max-width: min(260px, 75vw);
+    width: 260px;
+    max-width: 75vw;
     padding: 8px;
   }
 
@@ -645,5 +728,186 @@
 
 /* ==============================================================================
    KẾT THÚC BỔ SUNG CSS TUẦN 7
+   Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
+   ============================================================================== */
+
+/* ==============================================================================
+   7. KHẮC PHỤC RESPONSIVE VÀ CHỒNG LẤN GIAO DIỆN BẢN ĐỒ
+   Tuần 7 - QA tích hợp Domino Flow Layer
+   Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
+   Ngày cập nhật: 14/12/2026
+
+   Mục đích:
+   - Không để chú giải che thanh điều khiển.
+   - Hạn chế chồng lấn banner Cell đang giám sát.
+   - Cho phép cuộn nội dung chú giải.
+   - Thích ứng theo chiều rộng thực tế của bản đồ.
+   - Không thay đổi logic nghiệp vụ của các lớp bản đồ.
+   ============================================================================== */
+
+/* 7.1. Khai báo vùng theo dõi kích thước bản đồ. */
+.map-wrapper {
+  container-name: webgis-map;
+  container-type: inline-size;
+}
+
+/* 7.2. Ưu tiên thanh điều khiển nổi phía trên. */
+.map-wrapper .map-overlay-top {
+  z-index: 515;
+}
+
+/* Cho phép nhóm nút tự xuống hàng khi thiếu không gian. */
+.map-wrapper .map-overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 7.3. Giới hạn kích thước khung chú giải. */
+.map-wrapper .map-legend {
+  width: max-content;
+  min-width: 0;
+  max-width: min(320px, 45%);
+  max-height: 55%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  overflow-wrap: break-word;
+  scrollbar-width: thin;
+  scrollbar-color: #38bdf8 #0f172a;
+}
+
+/* Định dạng thanh cuộn chú giải. */
+.map-wrapper .map-legend::-webkit-scrollbar {
+  width: 5px;
+}
+
+.map-wrapper .map-legend::-webkit-scrollbar-track {
+  background: #0f172a;
+  border-radius: 6px;
+}
+
+.map-wrapper .map-legend::-webkit-scrollbar-thumb {
+  background: #38bdf8;
+  border-radius: 6px;
+}
+
+/* 7.4. Giới hạn banner thông tin Cell đang chọn. */
+.map-wrapper .map-selected-banner {
+  box-sizing: border-box;
+  max-width: min(340px, calc(50% - 58px));
+  overflow-wrap: anywhere;
+}
+
+/* ==============================================================================
+   7.5. RESPONSIVE KHI KHUNG BẢN ĐỒ NHỎ HƠN 900PX
+   ============================================================================== */
+
+@container webgis-map (max-width: 900px) {
+
+  /* Thu gọn khoảng cách giữa các nút. */
+  .map-overlay-top {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    gap: 5px;
+  }
+
+  .map-overlay-actions {
+    gap: 4px;
+  }
+
+  .map-overlay-top button {
+    padding: 5px 8px;
+    font-size: 10px;
+  }
+
+  .source-pill {
+    padding: 5px 8px;
+    font-size: 10px;
+  }
+
+  /* Giảm diện tích chú giải để không che thanh điều khiển. */
+  .map-wrapper .map-legend {
+    left: 10px;
+    bottom: 14px;
+    max-width: min(280px, 44%);
+    max-height: 38%;
+    padding: 8px;
+    font-size: 10px;
+  }
+
+  .legend-item {
+    font-size: 10px;
+    gap: 5px;
+  }
+
+  /* Giữ banner bên phải, tách khỏi chú giải bên trái. */
+  .map-wrapper .map-selected-banner {
+    right: 48px;
+    bottom: 22px;
+    max-width: calc(52% - 48px);
+    padding: 7px 9px;
+    font-size: 10px;
+  }
+
+  /* Thu gọn Tooltip Domino theo kích thước bản đồ. */
+  .leaflet-tooltip.domino-flow-tooltip {
+    width: 260px;
+    max-width: 55cqw;
+    padding: 8px;
+  }
+}
+
+/* ==============================================================================
+   7.6. RESPONSIVE KHI KHUNG BẢN ĐỒ NHỎ HƠN 600PX
+   ============================================================================== */
+
+@container webgis-map (max-width: 600px) {
+
+  .map-overlay-top button {
+    padding: 4px 7px;
+    font-size: 10px;
+  }
+
+  /* Chú giải có thanh cuộn để tiết kiệm diện tích. */
+  .map-wrapper .map-legend {
+    max-width: 42%;
+    max-height: 30%;
+    padding: 7px;
+  }
+
+  .map-wrapper .map-selected-banner {
+    right: 44px;
+    max-width: calc(54% - 44px);
+    max-height: 25%;
+    overflow-y: auto;
+    font-size: 10px;
+  }
+
+  .legend-title {
+    font-size: 10px;
+  }
+
+  .leaflet-tooltip.domino-flow-tooltip {
+    width: 240px;
+    max-width: 70cqw;
+    padding: 7px;
+  }
+
+  .domino-tooltip-grid {
+    gap: 4px;
+  }
+
+  .domino-tooltip-grid > div {
+    padding: 5px;
+  }
+}
+
+/* ==============================================================================
+   KẾT THÚC QA RESPONSIVE TUẦN 7
    Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
    ============================================================================== */

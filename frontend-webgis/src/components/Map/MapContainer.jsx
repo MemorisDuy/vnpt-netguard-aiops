@@ -40,9 +40,13 @@ import NetworkTelemetryLayer from "./NetworkTelemetryLayer";
 import SovereigntyLayer from "./SovereigntyLayer";
 
 // Cấu hình màu sắc và nhãn mức độ rủi ro từ API.
+// API không gian địa lý phụ trách: Ngọc Lân.
+// Tích hợp Domino tuần 7: Võ Ngọc Quý.
 import {
   RISK_COLOR_MAP,
   RISK_LABEL_VN_MAP,
+  getDominoFlow,
+  extractDominoArrowsForMap,
 } from "../../services/api";
 
 // ==============================================================================
@@ -173,9 +177,16 @@ function getRuleGroupLabel(group) {
 // ==============================================================================
 // 4. COMPONENT BẢN ĐỒ WEB GIS CHÍNH
 // ==============================================================================
-
 function MapContainer({
   stations = [],
+
+  // Tuần 7 - Tiếp nhận bộ lọc từ App.jsx.
+  // Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA).
+  selectedProvince = "ALL",
+  selectedRisk = "ALL",
+  selectedRuleGroup = "ALL",
+  searchTerm = "",
+
   selectedStation = null,
   onSelectStation,
   dataSource = "MOCK",
@@ -188,10 +199,6 @@ function MapContainer({
   clusters = [],
   selectedCluster = null,
   onSelectCluster,
-
-  // Tuần 7: Tiếp nhận dữ liệu Domino khi API được tích hợp.
-  dominoFlows = EMPTY_DOMINO_FLOWS,
-  dominoStatus = "pending",
 }) {
 
   // ============================================================================
@@ -202,6 +209,94 @@ function MapContainer({
   // Mặc định tắt để giữ nguyên giao diện hiện tại.
   const [showDominoFlow, setShowDominoFlow] =
     useState(false);
+  // ============================================================================
+  // TUẦN 7 - KẾT NỐI API DOMINO FLOW
+  // Phụ trách tích hợp: Võ Ngọc Quý (Web GIS Engineer & QA)
+  // API không gian địa lý: Ngọc Lân
+  // ============================================================================
+
+  // Quản lý danh sách luồng lan truyền nhận từ API.
+  const [dominoFlows, setDominoFlows] =
+    useState(EMPTY_DOMINO_FLOWS);
+
+  // Quản lý trạng thái tải và nguồn dữ liệu Domino.
+  const [dominoStatus, setDominoStatus] =
+    useState("idle");
+
+  // Chỉ gọi API khi người dùng bật lớp Domino.
+  // Tải lại khi nguồn dữ liệu bản đồ thay đổi.
+  useEffect(() => {
+    if (!showDominoFlow) return;
+
+    // Ngăn cập nhật dữ liệu từ yêu cầu đã hết hiệu lực.
+    let active = true;
+
+    // Hàm tải dữ liệu Domino từ API của Ngọc Lân.
+    async function loadDominoFlows() {
+      setDominoStatus("loading");
+      setDominoFlows(EMPTY_DOMINO_FLOWS);
+
+      try {
+        // Lấy dữ liệu Domino trên toàn bộ khu vực.
+        // Giữ bán kính mặc định 3000 mét của API.
+        const response = await getDominoFlow("ALL");
+
+        if (!active) return;
+
+        // Kiểm tra trạng thái phản hồi từ Backend.
+        if (response.status === "error") {
+          throw new Error("API Domino trả về lỗi");
+        }
+
+        // Chuẩn hóa dữ liệu sang tọa độ Leaflet.
+        const flows = extractDominoArrowsForMap(response);
+
+
+        // Cập nhật danh sách luồng lan truyền.
+        setDominoFlows(
+          Array.isArray(flows)
+            ? flows
+            : EMPTY_DOMINO_FLOWS
+        );
+
+        // Phân biệt dữ liệu trực tiếp và dữ liệu dự phòng.
+        // Backend có thể trả dữ liệu mẫu dù HTTP thành công.
+        const source = String(
+          response.data_source ?? ""
+        ).toLowerCase();
+
+        const isFallback =
+          response.is_fallback === true ||
+          source.includes("fallback") ||
+          source.includes("offline") ||
+          source.includes("seed");
+
+        setDominoStatus(
+          isFallback ? "fallback" : "api"
+        );
+      } catch (error) {
+        if (!active) return;
+
+        // Không tạo luồng giả khi tải dữ liệu thất bại.
+        setDominoFlows(EMPTY_DOMINO_FLOWS);
+        setDominoStatus("error");
+
+        console.error(
+          "[DominoFlow] Lỗi tải dữ liệu:",
+          error
+        );
+      }
+    }
+
+    loadDominoFlows();
+
+    // Hủy hiệu lực yêu cầu cũ khi tắt lớp hoặc đổi nguồn.
+    return () => {
+      active = false;
+    };
+  }, [showDominoFlow, dataSource]);
+
+  // ==================== KẾT THÚC KẾT NỐI API DOMINO ====================
 
   // Tuần 6: Quản lý lớp quạt phủ sóng Sector.
   const [showSectors, setShowSectors] =
@@ -291,9 +386,8 @@ function MapContainer({
 
   return (
     <div
-      className={`map-wrapper ${
-        darkMap ? "tactical-dark" : "tactical-light"
-      } ${is3DView ? "map-3d-active" : ""}`}
+      className={`map-wrapper ${darkMap ? "tactical-dark" : "tactical-light"
+        } ${is3DView ? "map-3d-active" : ""}`}
     >
       {/* Bốn góc khung ngắm chiến thuật 3D HUD. */}
       <span
@@ -324,11 +418,10 @@ function MapContainer({
 
         {/* Trạng thái kết nối Backend API. */}
         <div
-          className={`source-pill ${
-            dataSource === "API"
+          className={`source-pill ${dataSource === "API"
               ? "pill-live"
               : "pill-fallback"
-          }`}
+            }`}
         >
           <span className="status-dot" />
 
@@ -345,9 +438,8 @@ function MapContainer({
           {/* Nút bật/tắt chế độ sa bàn 3D. */}
           <button
             type="button"
-            className={`map-ctrl-btn ${
-              is3DView ? "active" : ""
-            }`}
+            className={`map-ctrl-btn ${is3DView ? "active" : ""
+              }`}
             onClick={() =>
               setIs3DView((prev) => !prev)
             }
@@ -360,9 +452,8 @@ function MapContainer({
           {/* Nút bật/tắt hiệu ứng sóng và cáp quang. */}
           <button
             type="button"
-            className={`map-ctrl-btn ${
-              showTelemetry ? "active" : ""
-            }`}
+            className={`map-ctrl-btn ${showTelemetry ? "active" : ""
+              }`}
             onClick={() =>
               setShowTelemetry((prev) => !prev)
             }
@@ -375,9 +466,8 @@ function MapContainer({
           {/* Nút chuyển chế độ bản đồ sáng/tối. */}
           <button
             type="button"
-            className={`map-ctrl-btn ${
-              darkMap ? "active" : ""
-            }`}
+            className={`map-ctrl-btn ${darkMap ? "active" : ""
+              }`}
             onClick={() =>
               setDarkMap((prev) => !prev)
             }
@@ -390,9 +480,8 @@ function MapContainer({
           {/* Nút bật/tắt lớp vùng nhiệt. */}
           <button
             type="button"
-            className={`map-ctrl-btn ${
-              showHeatmap ? "active" : ""
-            }`}
+            className={`map-ctrl-btn ${showHeatmap ? "active" : ""
+              }`}
             onClick={() =>
               setShowHeatmap((prev) => !prev)
             }
@@ -405,9 +494,8 @@ function MapContainer({
           {/* Tuần 5: Nút bật/tắt vùng suy giảm Tầng 3. */}
           <button
             type="button"
-            className={`map-ctrl-btn ${
-              showClusterZones ? "active" : ""
-            }`}
+            className={`map-ctrl-btn ${showClusterZones ? "active" : ""
+              }`}
             onClick={() =>
               setShowClusterZones((prev) => !prev)
             }
@@ -421,9 +509,8 @@ function MapContainer({
           <button
             type="button"
             aria-pressed={showSectors}
-            className={`map-ctrl-btn ${
-              showSectors ? "active" : ""
-            }`}
+            className={`map-ctrl-btn ${showSectors ? "active" : ""
+              }`}
             onClick={() =>
               setShowSectors((prev) => !prev)
             }
@@ -443,9 +530,8 @@ function MapContainer({
           <button
             type="button"
             aria-pressed={showDominoFlow}
-            className={`map-ctrl-btn ${
-              showDominoFlow ? "active" : ""
-            }`}
+            className={`map-ctrl-btn ${showDominoFlow ? "active" : ""
+              }`}
             onClick={() =>
               setShowDominoFlow((prev) => !prev)
             }
@@ -561,6 +647,10 @@ function MapContainer({
           visible={showDominoFlow}
           flows={dominoFlows}
           stations={sortedStations}
+          selectedProvince={selectedProvince}
+          selectedRisk={selectedRisk}
+          selectedRuleGroup={selectedRuleGroup}
+          searchTerm={searchTerm}
         />
 
         {/* Lớp hiển thị vùng nhiệt. */}
@@ -624,11 +714,11 @@ function MapContainer({
               : ruleGroup === "a1_rule_vh"
                 ? "#ff3b5c"
                 : RISK_COLOR_MAP[riskKey] ||
-                  (riskKey === "HIGH"
-                    ? "#ff3b5c"
-                    : riskKey === "MEDIUM"
-                      ? "#ffb020"
-                      : "#00e5a0");
+                (riskKey === "HIGH"
+                  ? "#ff3b5c"
+                  : riskKey === "MEDIUM"
+                    ? "#ffb020"
+                    : "#00e5a0");
 
           // Nhãn mức độ rủi ro.
           const riskLabel =
@@ -657,7 +747,7 @@ function MapContainer({
             (
               selectedStation.id === station.id ||
               selectedStation.station_code ===
-                station.station_code
+              station.station_code
             );
 
           return (
@@ -753,7 +843,7 @@ function MapContainer({
                       <strong>
                         {formatKPI(
                           station.service_drop_all ??
-                            station.packet_loss_rate,
+                          station.packet_loss_rate,
                           "%"
                         )}
                       </strong>
@@ -778,7 +868,7 @@ function MapContainer({
                       <strong>
                         {formatKPI(
                           station.user_dl_avg_thput ??
-                            station.throughput_mbps,
+                          station.throughput_mbps,
                           " Mbps"
                         )}
                       </strong>

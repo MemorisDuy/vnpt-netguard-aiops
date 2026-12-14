@@ -54,9 +54,12 @@ const ARROW_CONFIG = {
   WIDTH_RATIO: 0.45,
 };
 
-// Sử dụng Pane riêng để hạn chế che khuất các Cell và Sector.
+// Phụ trách: Võ Ngọc Quý - Web GIS Engineer.
+// Tuần 7: Điều chỉnh thứ tự hiển thị lớp Domino.
+// Đặt Domino trên vùng suy giảm để nhận sự kiện hover.
+// Vẫn nằm dưới Marker và Tooltip mặc định của Leaflet.
 const DOMINO_PANE_NAME = "domino-flow-pane";
-const DOMINO_PANE_Z_INDEX = 390;
+const DOMINO_PANE_Z_INDEX = 410;
 
 // Mảng mặc định dùng chung, tránh tạo mảng mới không cần thiết.
 const EMPTY_ARRAY = [];
@@ -478,13 +481,19 @@ function DominoFlowItem({ flow, zoom }) {
           bubblingMouseEvents: false,
         }}
       >
-        {/* Tooltip chỉ xuất hiện khi rê chuột lên đường. */}
-        <Tooltip
-          sticky
-          permanent={false}
-          direction="top"
-          className="domino-flow-tooltip"
-        >
+        {/* Tooltip Domino - Võ Ngọc Quý.
+    Tự chọn hướng hiển thị trái/phải theo vị trí chuột.
+    Chỉ xuất hiện khi rê chuột lên đường lan truyền. */}
+<Tooltip
+  pane="tooltipPane"
+  sticky={true}
+  permanent={false}
+  direction="auto"
+  offset={[0, 0]}
+  opacity={1}
+  interactive={false}
+  className="domino-flow-tooltip"
+>
           <div className="domino-tooltip-content">
 
             {/* Tiêu đề mức độ nguy cơ. */}
@@ -602,6 +611,13 @@ export default function DominoFlowLayer({
   visible = false,
   flows = EMPTY_ARRAY,
   stations = EMPTY_ARRAY,
+
+  // Tuần 7 - Tiếp nhận bộ lọc từ MapContainer.
+  // Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA).
+  selectedProvince = "ALL",
+  selectedRisk = "ALL",
+  selectedRuleGroup = "ALL",
+  searchTerm = "",
 }) {
   const map = useMap();
 
@@ -640,8 +656,8 @@ export default function DominoFlowLayer({
           normalizeCellName(station?.cell_name)
         )
         .filter(Boolean)
-    );
-
+    ); 
+    
     // Sử dụng Map để loại bỏ các luồng trùng lặp.
     const uniqueFlows = new Map();
 
@@ -653,14 +669,47 @@ export default function DominoFlowLayer({
         return;
       }
 
-      // Chỉ hiển thị khi cả Cell nguồn và Cell đích
-      // đều thuộc danh sách Cell của bộ lọc hiện tại.
-      if (
-        !stationKeys.has(flow.sourceCell) ||
-        !stationKeys.has(flow.targetCell)
-      ) {
-        return;
-      }
+      // Tuần 7 - Điều chỉnh nghiệp vụ Domino.
+    // Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA).
+    // Chỉ yêu cầu Cell nguồn thuộc bộ lọc hiện tại.
+    // Cell đích có thể là Cell hàng xóm ngoài danh sách
+    // đang giám sát, sử dụng tọa độ do API cung cấp.
+// Tuần 7 - Đồng bộ bộ lọc Domino theo tỉnh và Cell.
+// Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA).
+
+// Lấy mã tỉnh của Cell nguồn từ dữ liệu API gốc.
+const sourceProvinceCode = String(
+  item.source_province_code ??
+  item.source?.province_code ??
+  ""
+).trim().toUpperCase();
+
+// Kiểm tra bộ lọc tỉnh hiện tại.
+const provinceCode = String(
+  selectedProvince
+).trim().toUpperCase();
+
+if (
+  provinceCode !== "ALL" &&
+  sourceProvinceCode !== provinceCode
+) {
+  return;
+}
+
+// Kiểm tra người dùng có đang lọc Cell hay không.
+const hasCellFilters =
+  selectedRisk !== "ALL" ||
+  selectedRuleGroup !== "ALL" ||
+  searchTerm.trim() !== "";
+
+// Khi có bộ lọc Cell, chỉ hiển thị Domino
+// có Cell nguồn thuộc danh sách đã lọc.
+if (
+  hasCellFilters &&
+  !stationKeys.has(flow.sourceCell)
+) {
+  return;
+}
 
       // Khóa phân biệt luồng theo hướng nguồn đến đích.
       const key =
@@ -682,12 +731,19 @@ export default function DominoFlowLayer({
     return [...uniqueFlows.values()].sort(
       (a, b) => a.impactScore - b.impactScore
     );
-  }, [visible, flows, stations]);
-
-  // Không render nếu lớp đang tắt hoặc không có luồng hợp lệ.
-  if (!visible || validFlows.length === 0) {
-    return null;
-  }
+  }, [
+  visible,
+  flows,
+  stations,
+  selectedProvince,
+  selectedRisk,
+  selectedRuleGroup,
+  searchTerm,
+]);
+// Không render nếu lớp đang tắt hoặc không có luồng hợp lệ.
+if (!visible || validFlows.length === 0) {
+  return null;
+}
 
   return (
     // Pane riêng của Domino nằm dưới overlay mặc định.
