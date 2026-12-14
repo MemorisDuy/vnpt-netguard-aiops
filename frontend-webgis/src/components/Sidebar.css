@@ -1163,3 +1163,118 @@
   font-size: 0.66rem;
   font-weight: 700;
 }
+/* ==============================================================================
+ * BỔ SUNG ĐỢT 3 (TUẦN 7): CHÚ THÍCH KPI PHỔ THÔNG, GOOGLE MAPS & PLAYBOOK 4 BƯỚC
+ * ============================================================================== */
+
+.selected-cell-detail-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.diag-kpi-explain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.diag-kpi-explain-item {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #1e293b;
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+.diag-kpi-explain-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: #f8fafc;
+}
+
+.diag-kpi-val {
+  font-weight: 800;
+  color: #38bdf8;
+}
+
+.diag-kpi-note {
+  font-size: 0.66rem;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.diag-location-box {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #1e293b;
+  border-radius: 7px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.diag-location-line {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+.diag-location-line span {
+  color: #94a3b8;
+}
+
+.diag-gmaps-btn {
+  margin-top: 4px;
+  display: block;
+  text-align: center;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #0284c7, #0ea5e9);
+  border: 1px solid #38bdf8;
+  color: #ffffff;
+  font-size: 0.73rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: opacity 0.15s ease;
+}
+
+.diag-gmaps-btn:hover {
+  opacity: 0.9;
+}
+
+.diag-playbook-box {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 7px;
+  padding: 8px 9px;
+}
+
+.diag-playbook-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 0.74rem;
+  color: #f8fafc;
+}
+
+.diag-eta-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.diag-playbook-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.71rem;
+  color: #cbd5e1;
+  line-height: 1.38;
+}
