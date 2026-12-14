@@ -1,4 +1,5 @@
 from pathlib import Path
+from math import asin, cos, radians, sin, sqrt
 import sys
 
 import pandas as pd
@@ -10,6 +11,7 @@ sys.path.insert(0, str(SERVICE))
 from generate_vnpt_simulated import TRAIN_START, VALIDATION_START, TEST_START, generate
 from vnpt_kpi_etl import DB_COLUMNS, add_cqi_metrics, seed_rows_from_init_sql, snapshot
 from vnpt_kpi_rules import A4_FLAGS, HEADERS, a1_flags, consecutive, evaluate, weekly_mean
+from time_to_breach import estimate_time_to_breach
 
 
 @pytest.fixture(scope="module")
@@ -157,3 +159,59 @@ def test_congestion_classification_and_simulated_coverage_cases(tmp_path):
     latest = enriched[enriched.sta_datetime.ge(TEST_START)]
     assert latest.loc[latest.coverage_issue.eq("COVERAGE_HOLE"), "cell_name"].nunique() >= 2
     assert latest.loc[latest.coverage_issue.eq("CONGESTION"), "cell_name"].nunique() >= 2
+
+
+def test_recent_time_to_breach_scenarios_are_continuous_and_distinct(tmp_path):
+    raw_path = tmp_path / "timeseries.csv"
+    coordinates_path = tmp_path / "coordinates.csv"
+    generate(raw_path, coordinates_path)
+    generated = pd.read_csv(raw_path)
+    history = evaluate(generated)
+    expected = {
+        "SIM-01-11-SMA": ("CRITICAL", 0, 2),
+        "SIM-04-11-BTE": ("WARNING", 2, 6),
+        "SIM-05-11-AGG": ("SAFE", 12, float("inf")),
+    }
+    recent_rows = {}
+    for cell, (severity, low, high) in expected.items():
+        series = history.loc[history.cell_name.eq(cell)].tail(12).sort_values("sta_datetime")
+        assert len(series) == 12
+        assert series.sta_datetime.diff().dropna().eq(pd.Timedelta(hours=1)).all()
+        recent_rows[cell] = series
+        result = estimate_time_to_breach(series.to_dict("records"), traffic_gb=6.0)
+        assert result["severity"] == severity
+        if severity == "SAFE":
+            assert result["hours_to_breach"] is None or result["hours_to_breach"] > low
+            assert series.cssr.iloc[-1] > series.cssr.iloc[0]
+        else:
+            assert low <= result["hours_to_breach"] < high
+    assert recent_rows["SIM-04-11-BTE"].service_drop_all.is_monotonic_increasing
+
+
+def test_domino_station_pairs_have_opposing_sectors_and_congestion(tmp_path):
+    raw_path = tmp_path / "domino.csv"
+    coordinates_path = tmp_path / "domino_coordinates.csv"
+    generate(raw_path, coordinates_path)
+    coordinates = pd.read_csv(coordinates_path).set_index("cell_name")
+
+    def distance_km(left, right):
+        lat1, lon1 = map(radians, coordinates.loc[left, ["latitude", "longitude"]])
+        lat2, lon2 = map(radians, coordinates.loc[right, ["latitude", "longitude"]])
+        dlat, dlon = lat2 - lat1, lon2 - lon1
+        value = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
+        return 6371 * 2 * asin(sqrt(value))
+
+    for left, right in [
+        ("SIM-01-11-SMA", "SIM-02-11-CTO"),
+        ("SIM-03-13-SMB", "SIM-04-13-BTE"),
+    ]:
+        distance = distance_km(left, right)
+        assert 1 <= distance <= 2.5
+        angle_delta = abs(coordinates.loc[left, "azimuth_deg"] - coordinates.loc[right, "azimuth_deg"])
+        assert abs(angle_delta - 180) <= 20
+
+    raw = pd.read_csv(raw_path)
+    evaluated = add_cqi_metrics(evaluate(raw), raw)
+    recent = evaluated.loc[evaluated.sta_datetime.eq(evaluated.sta_datetime.max())]
+    congested = recent.loc[recent.coverage_issue.eq("CONGESTION"), "cell_name"]
+    assert "SIM-02-12-CTO" in set(congested)

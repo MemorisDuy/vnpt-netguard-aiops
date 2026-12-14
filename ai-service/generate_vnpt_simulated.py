@@ -16,12 +16,13 @@ VALIDATION_START = START + 13 * WEEK
 TEST_START = START + 14 * WEEK
 HOURS = 15 * 7 * 24 - 1
 BEAMWIDTH_DEG = 65
+TIME_TO_BREACH_HOURS = 12
 
 # Each province has two sites and three sectors per site. The first and second
 # Can Tho sites are deliberately close so their joint incidents form a cluster.
 SITES = [
     ("Can Tho", "CTO", "SIM-01", "SMA", 10.0450, 105.7460),
-    ("Can Tho", "CTO", "SIM-02", "CTO", 10.0530, 105.7500),
+    ("Can Tho", "CTO", "SIM-02", "CTO", 10.0540, 105.7510),
     ("Ben Tre", "BTE", "SIM-03", "SMB", 10.2410, 106.3750),
     ("Ben Tre", "BTE", "SIM-04", "BTE", 10.2470, 106.3820),
     ("An Giang", "AGG", "SIM-05", "AGG", 10.3800, 105.4350),
@@ -43,6 +44,53 @@ def _incident(week, hour_of_week, site, sector):
     # Each event lasts eight consecutive hours, within the 06:00–22:00 window.
     weekday_event = day == 0 or (day == 1 and site == 0 and sector == 11)
     return weekday_event and 6 <= hour < 14 and sector in (11, 12, 13)
+
+
+def _apply_recent_scenarios(counters, cell_name, offset):
+    """Add deterministic KPI trends to the final 12 hourly samples."""
+    first = HOURS - TIME_TO_BREACH_HOURS
+    if offset < first:
+        return
+    index = offset - first
+    scenario = {
+        "SIM-01-11-SMA": "rapid",
+        "SIM-04-11-BTE": "watch",
+        "SIM-05-11-AGG": "recovering",
+    }.get(cell_name)
+    if scenario is None:
+        return
+
+    if scenario == "rapid":
+        # CSSR falls from 99.4 to 95.2 in 11 hours, leaving under an hour
+        # to the 95% large-traffic threshold at the final sample.
+        cssr = 99.4 - (4.2 / 11) * index
+        attempts = counters["pmRrcConnEstabAtt"]
+        rrc_attempts = attempts - counters["pmRrcConnEstabAttReatt"]
+        counters["pmRrcConnEstabSucc"] = round(rrc_attempts * cssr / 100)
+        counters["pmS1SigConnEstabAtt"] = attempts
+        counters["pmS1SigConnEstabSucc"] = attempts
+        counters["pmErabEstabAttInit"] = attempts
+        counters["pmErabEstabSuccInit"] = attempts
+    elif scenario == "watch":
+        # Service drop rises from 3.6% to 4.59%; at 0.09 points per hour,
+        # the 5% threshold is roughly 4.6 hours away.
+        drop_pct = 3.6 + 0.09 * index
+        total_drops = round(1200 * drop_pct / 100)
+        counters["pmErabRelAbnormalEnbAct"] = round(total_drops * 2 / 3)
+        counters["pmErabRelAbnormalMmeAct"] = total_drops - counters["pmErabRelAbnormalEnbAct"]
+    else:
+        # Healthy service recovers throughout the window.
+        cssr = 97.5 + 0.2 * index
+        attempts = counters["pmRrcConnEstabAtt"]
+        rrc_attempts = attempts - counters["pmRrcConnEstabAttReatt"]
+        counters["pmRrcConnEstabSucc"] = round(rrc_attempts * cssr / 100)
+        counters["pmS1SigConnEstabAtt"] = attempts
+        counters["pmS1SigConnEstabSucc"] = attempts
+        counters["pmErabEstabAttInit"] = attempts
+        counters["pmErabEstabSuccInit"] = attempts
+        total_drops = round(1200 * (3.0 - 0.12 * index) / 100)
+        counters["pmErabRelAbnormalEnbAct"] = round(total_drops * 2 / 3)
+        counters["pmErabRelAbnormalMmeAct"] = total_drops - counters["pmErabRelAbnormalEnbAct"]
 
 
 def generate(raw_path, coordinates_path=None):
@@ -113,6 +161,7 @@ def generate(raw_path, coordinates_path=None):
                     "pmPdcpVolDlDrbLastTTI": last_tti,
                     "pmUeThpTimeDl": (dl - last_tti) // speed,
                 }
+                _apply_recent_scenarios(counters, name, offset)
                 cqi_counts = [0] * 16
                 cqi_profile = (0, 1, 2, 3, 4, 5, 6, 7) if coverage_hole else (10, 11, 12, 13, 14, 15)
                 for _ in range(100):
@@ -129,7 +178,13 @@ def generate(raw_path, coordinates_path=None):
             writer = csv.writer(file, lineterminator="\n")
             writer.writerow(["cell_name", "latitude", "longitude", "azimuth_deg", "beamwidth_deg"])
             for _, _, _, name, _, sector, site, lat, lon in cells:
-                writer.writerow([name, f"{lat:.6f}", f"{lon:.6f}", ((site * 47 + (sector - 11) * 120) % 360), BEAMWIDTH_DEG])
+                azimuth = ((site * 47 + (sector - 11) * 120) % 360)
+                # Two 1–2.5 km site pairs have reciprocal sector-11 bearings.
+                if (site, sector) in {(0, 11), (1, 11)}:
+                    azimuth = 45 if site == 0 else 225
+                elif (site, sector) in {(2, 13), (3, 13)}:
+                    azimuth = 90 if site == 2 else 270
+                writer.writerow([name, f"{lat:.6f}", f"{lon:.6f}", azimuth, BEAMWIDTH_DEG])
 
 
 if __name__ == "__main__":
