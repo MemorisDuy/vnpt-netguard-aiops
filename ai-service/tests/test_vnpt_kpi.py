@@ -8,7 +8,15 @@ import pytest
 SERVICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SERVICE))
 
-from generate_vnpt_simulated import TRAIN_START, VALIDATION_START, TEST_START, generate
+from generate_vnpt_simulated import (
+    HOLIDAY_END,
+    HOLIDAY_START,
+    HOLIDAY_TRAFFIC_MULTIPLIERS,
+    TRAIN_START,
+    VALIDATION_START,
+    TEST_START,
+    generate,
+)
 from vnpt_kpi_etl import DB_COLUMNS, add_cqi_metrics, seed_rows_from_init_sql, snapshot
 from vnpt_kpi_rules import A4_FLAGS, HEADERS, a1_flags, consecutive, evaluate, weekly_mean
 from time_to_breach import estimate_time_to_breach
@@ -168,7 +176,7 @@ def test_recent_time_to_breach_scenarios_are_continuous_and_distinct(tmp_path):
     generated = pd.read_csv(raw_path)
     history = evaluate(generated)
     expected = {
-        "SIM-01-11-SMA": ("CRITICAL", 0, 2),
+        "SIM-02-11-CTO": ("CRITICAL", 0, 2),
         "SIM-04-11-BTE": ("WARNING", 2, 6),
         "SIM-05-11-AGG": ("SAFE", 12, float("inf")),
     }
@@ -186,6 +194,88 @@ def test_recent_time_to_breach_scenarios_are_continuous_and_distinct(tmp_path):
         else:
             assert low <= result["hours_to_breach"] < high
     assert recent_rows["SIM-04-11-BTE"].service_drop_all.is_monotonic_increasing
+
+
+def test_son_idle_neighbors_exist_in_all_four_provinces(tmp_path):
+    raw_path = tmp_path / "son.csv"
+    coordinates_path = tmp_path / "son_coordinates.csv"
+    generate(raw_path, coordinates_path)
+    raw = pd.read_csv(raw_path)
+    history = add_cqi_metrics(evaluate(raw), raw)
+    latest = history.loc[history.sta_datetime.eq(history.sta_datetime.max())].set_index("cell_name")
+    coordinates = pd.read_csv(coordinates_path).set_index("cell_name")
+    pairs = [
+        ("Can Tho", "SIM-02-12-CTO", "SIM-01-13-SMA"),
+        ("Ben Tre", "SIM-04-12-BTE", "SIM-03-13-SMB"),
+        ("An Giang", "SIM-06-12-AGG", "SIM-05-13-AGG"),
+        ("Ho Chi Minh City", "SIM-08-12-HCM", "SIM-07-13-HCM"),
+    ]
+
+    for province, congested_name, idle_name in pairs:
+        congested = latest.loc[congested_name]
+        idle = latest.loc[idle_name]
+        assert congested.province == province
+        assert congested.traffic_percent_hour >= 85 or congested.coverage_issue == "CONGESTION"
+        assert idle.province == province
+        assert idle.traffic_percent_hour < 45
+        assert idle.cssr >= 97
+        lat1, lon1 = map(radians, coordinates.loc[congested_name, ["latitude", "longitude"]])
+        lat2, lon2 = map(radians, coordinates.loc[idle_name, ["latitude", "longitude"]])
+        dlat, dlon = lat2 - lat1, lon2 - lon1
+        value = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
+        assert 6371 * 2 * asin(sqrt(value)) <= 3
+
+
+def test_three_critical_cells_are_available_for_noc_alerts(tmp_path):
+    raw_path = tmp_path / "critical.csv"
+    generate(raw_path)
+    history = evaluate(pd.read_csv(raw_path))
+    critical_cells = ("SIM-02-11-CTO", "SIM-04-12-BTE", "SIM-06-12-AGG")
+
+    for cell_name in critical_cells:
+        series = history.loc[history.cell_name.eq(cell_name)].tail(12)
+        result = estimate_time_to_breach(
+            series.to_dict("records"), traffic_gb=float(series.traffic_gb.iloc[-1])
+        )
+        assert result["severity"] == "CRITICAL"
+        assert result["hours_to_breach"] <= 2
+
+
+def test_holiday_traffic_surge_factors_and_xai_features_are_complete(tmp_path):
+    raw_path = tmp_path / "holiday.csv"
+    generate(raw_path)
+    raw = pd.read_csv(raw_path)
+    history = evaluate(raw)
+    raw["STA_DATETIME"] = pd.to_datetime(raw.STA_DATETIME, dayfirst=True)
+    scored_raw = raw.loc[raw.STA_DATETIME.ge(TEST_START)]
+    scored_history = history.loc[history.sta_datetime.ge(TEST_START)]
+
+    kpi_features = (
+        "cssr", "service_drop_all", "traffic_gb", "traffic_percent_hour",
+        "user_dl_avg_thput", "user_dl_avg_thput_percent_hour",
+    )
+    counter_features = (
+        "pmRrcConnEstabSucc", "pmRrcConnEstabAttReatt", "pmRrcConnEstabAtt",
+        "pmS1SigConnEstabSucc", "pmS1SigConnEstabAtt",
+        "pmErabEstabSuccInit", "pmErabEstabAttInit",
+        "pmErabRelAbnormalEnbAct", "pmErabRelAbnormalMmeAct",
+        "pmErabRelNormalEnb", "pmErabRelMme",
+        "pmHoPrepSuccLteIntraF", "pmHoPrepAttLteIntraF",
+        "pmHoExeSuccLteIntraF", "pmHoExeAttLteIntraF",
+        "pmPdcpVolDlDrb", "pmPdcpVolUlDrb", "pmPdcpVolDlDrbLastTTI",
+        "pmUeThpTimeDl", "pmUeThpTimeUl",
+    )
+    assert scored_raw[list(counter_features)].notna().all().all()
+    assert scored_history[list(kpi_features)].notna().all().all()
+
+    for cell_name, multiplier in HOLIDAY_TRAFFIC_MULTIPLIERS.items():
+        rows = history.loc[
+            history.cell_name.eq(cell_name)
+            & history.sta_datetime.ge(HOLIDAY_START)
+            & history.sta_datetime.lt(HOLIDAY_END)
+        ]
+        assert len(rows) == 6
+        assert rows.traffic_percent_hour.min() >= multiplier * 90
 
 
 def test_domino_station_pairs_have_opposing_sectors_and_congestion(tmp_path):
