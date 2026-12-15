@@ -25,6 +25,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from time_to_breach import estimate_time_to_breach
+from son_optimizer import recommend_son_rebalance
+from xai_explainer import explain_cell_risk
+from what_if_simulator import simulate_what_if_surge
 
 
 # ==============================================================================
@@ -573,7 +576,73 @@ def predict_time_to_breach(
 
 
 # ==============================================================================
-# 13. CHẠY SERVER
+# 13. API GỢP TUẦN 8-9: SON SAN TẢI (#9), XAI (#2b) & WHAT-IF LỄ TẾT (#3)
+# ==============================================================================
+
+class SonSourceCellInput(BaseModel):
+    cell_name: str
+    cssr: float = Field(ge=0, le=100, allow_inf_nan=False)
+    service_drop_all: float = Field(ge=0, le=100, allow_inf_nan=False)
+    traffic_gb: float = Field(ge=0, allow_inf_nan=False)
+    traffic_percent_hour: float = Field(ge=0, le=300, allow_inf_nan=False)
+
+
+class SonCandidateInput(BaseModel):
+    cell_name: str
+    node_name: str | None = None
+    cssr: float = Field(default=98.0, ge=0, le=100, allow_inf_nan=False)
+    service_drop_all: float = Field(default=1.0, ge=0, le=100, allow_inf_nan=False)
+    traffic_gb: float = Field(default=8.0, ge=0, allow_inf_nan=False)
+    traffic_percent_hour: float = Field(ge=0, le=300, allow_inf_nan=False)
+    distance_m: float = Field(default=1200.0, gt=0, allow_inf_nan=False)
+
+
+class SonRebalanceInput(BaseModel):
+    source_cell: SonSourceCellInput
+    candidates: list[SonCandidateInput] = Field(default_factory=list)
+
+
+class XaiExplainInput(BaseModel):
+    cell_name: str
+    cssr: float = Field(ge=0, le=100, allow_inf_nan=False)
+    service_drop_all: float = Field(ge=0, le=100, allow_inf_nan=False)
+    traffic_gb: float = Field(default=10.0, ge=0, allow_inf_nan=False)
+    traffic_percent_hour: float = Field(ge=0, le=300, allow_inf_nan=False)
+    a1_rule_group: str | None = "NORMAL"
+    a4_flags: list[str] = Field(default_factory=list)
+    ai_risk_score: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+
+
+class WhatIfInput(BaseModel):
+    multiplier: float = Field(ge=1.0, le=10.0, allow_inf_nan=False)
+    province: str = "ALL"
+    cells: list[dict] | None = None
+
+
+@app.post("/predict/son-rebalance")
+def predict_son_rebalance(data: SonRebalanceInput) -> dict:
+    return recommend_son_rebalance(
+        source_cell=data.source_cell.model_dump(),
+        candidates=[c.model_dump() for c in data.candidates],
+    )
+
+
+@app.post("/predict/xai-explain")
+def predict_xai_explain(data: XaiExplainInput) -> dict:
+    return explain_cell_risk(data.model_dump())
+
+
+@app.post("/predict/what-if")
+def predict_what_if(data: WhatIfInput) -> dict:
+    return simulate_what_if_surge(
+        multiplier=data.multiplier,
+        province=data.province,
+        cells=data.cells,
+    )
+
+
+# ==============================================================================
+# 14. CHẠY SERVER
 # ==============================================================================
 
 if __name__ == "__main__":
