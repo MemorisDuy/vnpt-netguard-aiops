@@ -104,6 +104,79 @@ Tệp bàn giao rút gọn hiện tại là
 được trích từ cùng generator. Tọa độ và azimuth tương ứng nằm trong
 `ai-service/data/vnpt_cell_azimuth_v2.csv`.
 
+## Kịch bản dữ liệu giữa kỳ: SON, P1, What-If và XAI
+
+Trong giai đoạn chấm điểm, mỗi tỉnh có một cell nghẽn và một cell láng giềng
+rảnh tải trong bán kính 3 km. Cell nghẽn có tải từ 85% trở lên hoặc được ETL
+gắn `coverage_issue=CONGESTION`; cell rảnh tải có `traffic_percent_hour < 45`
+và `cssr >= 97`. Tọa độ của hai cell trong mỗi cặp lấy từ cùng hai trạm gần
+nhau đã khai báo trong generator. Cặp kiểm thử là:
+
+| Tỉnh | Cell nghẽn | Cell rảnh tải |
+| --- | --- | --- |
+| CTO | `SIM-02-12-CTO` | `SIM-01-13-SMA` |
+| BTE | `SIM-04-12-BTE` | `SIM-03-13-SMB` |
+| AGG | `SIM-06-12-AGG` | `SIM-05-13-AGG` |
+| HCM | `SIM-08-12-HCM` | `SIM-07-13-HCM` |
+
+Ba cell `SIM-02-11-CTO`, `SIM-04-12-BTE` và `SIM-06-12-AGG` có quỹ đạo
+CSSR giảm trong 12 giờ cuối, dự kiến chạm ngưỡng trong tối đa 2 giờ. Dữ liệu
+này dùng để kiểm tra mức P1/CRITICAL và chuông NOC. Cell BTE vẫn giữ riêng
+quỹ đạo `SIM-04-11-BTE` mức WARNING; `SIM-05-11-AGG` giữ quỹ đạo phục hồi.
+
+Ba đợt tăng traffic giả lập kéo dài sáu giờ trong tập Test, bắt đầu lúc
+08:00 ngày thứ ba của tuần Test. Các cell mẫu lần lượt mang hệ số 1,5x, 3x và
+5x trên volume và số lần thiết lập RRC. Đây là kịch bản lễ/sự kiện để thử
+What-If, không khẳng định là số đo của một kỳ nghỉ thực tế.
+
+| Hệ số | Cell mô phỏng |
+| ---: | --- |
+| 1,5x | `SIM-08-11-HCM` |
+| 3x | `SIM-03-12-SMB` |
+| 5x | `SIM-05-12-AGG` |
+
+CSV đầu vào giữ nguyên đủ 62 cột Ericsson. Các đặc trưng cho XAI trong mô hình
+gồm sáu KPI dẫn xuất (`cssr`, `service_drop_all`, `traffic_gb`,
+`traffic_percent_hour`, `user_dl_avg_thput`,
+`user_dl_avg_thput_percent_hour`) và 20 counter gốc được khai báo trong
+`ai-service/train_vnpt_models.py`. Bộ sinh ghi giá trị cho toàn bộ counter;
+kiểm thử xác nhận 26 đặc trưng này đầy đủ trong tập Test. Không đưa nhãn A1/A4
+hoặc trọng số xếp hạng A4 vào đầu vào mô hình.
+
+Các tệp bàn giao được tạo từ cùng generator và ETL:
+
+- `ai-service/data/vnpt_cell_simulated.csv`: dữ liệu Ericsson đầy đủ 15 tuần.
+- `ai-service/data/vnpt_cell_azimuth_v2.csv`: tọa độ và hướng sector.
+- `ai-service/data/vnpt_cell_history_cqi_v2.csv`: KPI, CQI và nhãn theo giờ.
+- `ai-service/data/vnpt_cell_snapshot_cqi_v2.csv`: snapshot 33 cell cho Backend/PostGIS.
+- `ai-service/data/vnpt_cell_timeseries_domino_12h.csv`: 12 giờ cuối của 24 cell.
+- `ai-service/data/vnpt_cell_midterm_xai_features.csv`: 12.072 dòng thuộc các
+  tập Train, Validation và Test, gồm 26 đặc trưng mô hình cùng `cell_name` và
+  `sta_datetime`. Bảng này ghép KPI từ history với counter gốc theo cell và giờ;
+  không chứa cột nhãn.
+
+Tệp 12 giờ là 12 timestamp mới nhất của từng cell trong CSV Ericsson. Tệp XAI
+được tạo bằng cách ghép history KPI và counter Ericsson theo `cell_name` cùng
+`sta_datetime`, sau đó giữ các dòng từ `TRAIN_START` trở đi để cả 26 đặc trưng
+đều có giá trị.
+
+Tạo lại dữ liệu nguồn và snapshot để bàn giao:
+
+```bash
+python ai-service/generate_vnpt_simulated.py ai-service/data/vnpt_cell_simulated.csv --coordinates ai-service/data/vnpt_cell_azimuth_v2.csv
+python ai-service/vnpt_kpi_etl.py ai-service/data/vnpt_cell_simulated.csv --history ai-service/data/vnpt_cell_history_cqi_v2.csv --coordinates ai-service/data/vnpt_cell_azimuth_v2.csv --snapshot ai-service/data/vnpt_cell_snapshot_cqi_v2.csv --init-sql database/init.sql
+python -m pytest ai-service/tests/test_vnpt_kpi.py -q
+```
+
+Sau khi kiểm thử dữ liệu hoàn tất, bàn giao CSV đầy đủ và tệp tọa độ theo hai
+đợt:
+
+1. Đợt 1, Lương Tâm Như dùng dữ liệu để kiểm thử ba API AI `POST /predict`,
+   `POST /predict/vnpt-cell` và `POST /predict/time-to-breach`, gồm các ca
+   P1/CRITICAL, xu hướng KPI, giải thích XAI và What-If 1,5x/3x/5x.
+2. Đợt 2, Đỗ Ngọc Lân và Võ Anh Thao kiểm thử Backend khi AI dự phòng rule-base,
+   dữ liệu cell láng giềng SON, và các truy vấn PostGIS quanh cặp cell nghẽn/rảnh.
+
 Chỉ sử dụng dữ liệu mô phỏng do generator tạo. Không sao chép hoặc đẩy workbook
 Excel gốc VNPT vào kho mã.
 

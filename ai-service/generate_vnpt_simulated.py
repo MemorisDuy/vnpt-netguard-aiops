@@ -17,6 +17,13 @@ TEST_START = START + 14 * WEEK
 HOURS = 15 * 7 * 24 - 1
 BEAMWIDTH_DEG = 65
 TIME_TO_BREACH_HOURS = 12
+HOLIDAY_START = TEST_START + timedelta(days=2, hours=8)
+HOLIDAY_END = HOLIDAY_START + timedelta(hours=6)
+HOLIDAY_TRAFFIC_MULTIPLIERS = {
+    "SIM-08-11-HCM": 1.5,
+    "SIM-03-12-SMB": 3.0,
+    "SIM-05-12-AGG": 5.0,
+}
 
 # Each province has two sites and three sectors per site. The first and second
 # Can Tho sites are deliberately close so their joint incidents form a cluster.
@@ -53,9 +60,11 @@ def _apply_recent_scenarios(counters, cell_name, offset):
         return
     index = offset - first
     scenario = {
-        "SIM-01-11-SMA": "rapid",
+        "SIM-02-11-CTO": "rapid",
         "SIM-04-11-BTE": "watch",
         "SIM-05-11-AGG": "recovering",
+        "SIM-04-12-BTE": "rapid",
+        "SIM-06-12-AGG": "rapid",
     }.get(cell_name)
     if scenario is None:
         return
@@ -117,7 +126,11 @@ def generate(raw_path, coordinates_path=None):
                 failures = 0
                 drop = 0
                 coverage_hole = week >= 12 and (site, sector) in {(0, 11), (2, 11)}
-                congestion = week >= 12 and (site, sector) in {(1, 12), (3, 12)}
+                congestion = week >= 12 and site in (1, 3, 5, 7) and sector == 12
+                son_idle_neighbor = week >= 12 and site in (0, 2, 4, 6) and sector in (11, 13)
+                if son_idle_neighbor:
+                    idle_volume = 12_000_000 if sector == 11 else 1_000_000
+                    volume = idle_volume + rng.randrange(100_000)
                 if coverage_hole:
                     volume = 4_000_000 + rng.randrange(100_000)
                 if congestion:
@@ -135,6 +148,13 @@ def generate(raw_path, coordinates_path=None):
                 if site == 0 and sector == 12 and incident:
                     speed = 4
                     volume = 90_000_000
+                holiday_multiplier = (
+                    HOLIDAY_TRAFFIC_MULTIPLIERS.get(name, 1.0)
+                    if HOLIDAY_START <= hour < HOLIDAY_END else 1.0
+                )
+                if holiday_multiplier != 1.0:
+                    volume = round(volume * holiday_multiplier)
+                    attempts = round(attempts * holiday_multiplier)
                 dl = volume * 9 // 10
                 last_tti = dl // 10
                 counters = {
