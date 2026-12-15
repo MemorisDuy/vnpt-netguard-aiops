@@ -4,9 +4,11 @@
 // Phụ trách: Minh Trường (UI Dashboard) & Võ Ngọc Quý (Web GIS Engineer)
 // ==============================================================================
 
-import { useMemo, useState } from "react";
-import { predictVnptCellRisk } from "../services/api";
+import { useEffect, useMemo, useState } from "react";
+import * as apiService from "../services/api";
+import NotificationBell from "./NotificationBell";
 import TimeToBreachCard from "./TimeToBreachCard";
+import XaiChartCard from "./XaiChartCard";
 import "./Sidebar.css";
 
 // Danh sách các nút lọc theo Tỉnh (CTO - Cần Thơ, BTE - Bến Tre, AGG - An Giang, HCM - TP.HCM)
@@ -33,6 +35,193 @@ const PRIORITY_TIER_OPTIONS = [
   { code: "P2", label: "P2 Cam" },
   { code: "P3", label: "P3 Vàng" },
 ];
+// 4 muc he so nhan luu luong cho Thanh Gia lap Le Tet (#3)
+const SURGE_OPTIONS = [
+  { value: 1, label: "1x" },
+  { value: 1.5, label: "x1.5" },
+  { value: 3, label: "x3" },
+  { value: 5, label: "x5" },
+];
+
+// Tinh khoang cach xap xi (met) giua 2 toa do GPS de tim hang xom gan nhat cho SON
+function estimateDistanceMeters(lat1, lng1, lat2, lng2) {
+  const a1 = Number(lat1);
+  const o1 = Number(lng1);
+  const a2 = Number(lat2);
+  const o2 = Number(lng2);
+  if (![a1, o1, a2, o2].every(Number.isFinite)) return 1500;
+  const dLat = (a2 - a1) * 111320;
+  const dLng = (o2 - o1) * 111320 * Math.cos((a1 * Math.PI) / 180);
+  return Math.max(50, Math.round(Math.hypot(dLat, dLng)));
+}
+
+// Ham de xuat San tai AI (SON) Before vs After khop 100% son_optimizer.py cua Luong Tam Nhu
+function buildLocalSonRebalance(sourceCell, allStations = []) {
+  if (!sourceCell) return null;
+
+  const srcName = String(sourceCell.cell_name || sourceCell.station_code || "").trim();
+  const srcCssr = Number(sourceCell.cssr ?? 95);
+  const srcDrop = Number(sourceCell.service_drop_all ?? sourceCell.packet_loss_rate ?? 3);
+  const srcTrafficGb = Math.max(0.1, Number(sourceCell.traffic_gb ?? 8));
+  const srcLoad = Math.max(
+    0,
+    Number(
+      sourceCell.traffic_percent_hour ??
+        (sourceCell.a1_rule_group === "A1_rule_vh" ? 92 : sourceCell.a1_rule_group === "A1_rule_kt" ? 88 : 52)
+    )
+  );
+  const srcProv = String(sourceCell.province_code || "").toUpperCase();
+
+  // Loc cac Cell hang xom cung tinh co tai < 75% va CSSR >= 95%
+  const validCandidates = (Array.isArray(allStations) ? allStations : [])
+    .filter((cand) => {
+      const candName = String(cand.cell_name || cand.station_code || "").trim();
+      if (!candName || candName.toUpperCase() === srcName.toUpperCase()) return false;
+      const candProv = String(cand.province_code || "").toUpperCase();
+      if (srcProv && candProv && candProv !== srcProv) return false;
+      const candCssr = Number(cand.cssr ?? 98);
+      const candLoad = Number(
+        cand.traffic_percent_hour ?? (cand.a1_rule_group === "NORMAL" ? 42 : 88)
+      );
+      return candLoad < 75 && candCssr >= 95;
+    })
+    .map((cand) => {
+      const candLoad = Number(
+        cand.traffic_percent_hour ?? (cand.a1_rule_group === "NORMAL" ? 42 : 60)
+      );
+      const candCssr = Number(cand.cssr ?? 98);
+      const dist = estimateDistanceMeters(
+        sourceCell.latitude,
+        sourceCell.longitude,
+        cand.latitude,
+        cand.longitude
+      );
+      const score = (100 - candLoad) * 0.6 + candCssr * 0.25 - (dist / 3000) * 15;
+      return { score, cand, candLoad, dist };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  if (validCandidates.length === 0) {
+    const state = {
+      source_load_pct: Number(srcLoad.toFixed(1)),
+      target_load_pct: 0,
+      source_cssr: Number(srcCssr.toFixed(2)),
+      source_drop: Number(srcDrop.toFixed(2)),
+    };
+    return {
+      source_cell: srcName,
+      recommended_target_cell: null,
+      target_station: null,
+      offload_pct: 0,
+      transfer_gb: 0,
+      reason_vn: "Không tìm thấy Cell hàng xóm rảnh tải phù hợp (yêu cầu tải < 75% và CSSR >= 95%).",
+      before: state,
+      after: { ...state },
+    };
+  }
+
+  const best = validCandidates[0];
+  const tgtName = String(best.cand.cell_name || best.cand.station_code).trim();
+  const tgtLoad = best.candLoad;
+  const tgtTrafficGb = Math.max(0.5, Number(best.cand.traffic_gb ?? 5));
+
+  const maxSafeGainGb = Math.max(0.5, tgtTrafficGb * Math.max(0.05, (75 - tgtLoad) / Math.max(1, tgtLoad)));
+  const maxSafeOffload = (maxSafeGainGb / srcTrafficGb) * 100;
+  const desiredOffload = Math.min(30, Math.max(10, (srcLoad - 65) * 0.6));
+  const offloadPct = Number(Math.max(10, Math.min(30, desiredOffload, maxSafeOffload)).toFixed(1));
+  const transferGb = Number(((srcTrafficGb * offloadPct) / 100).toFixed(2));
+
+  const srcLoadAfter = Number(Math.max(10, srcLoad * (1 - offloadPct / 100)).toFixed(1));
+  const tgtLoadAfter = Number(Math.min(75, tgtLoad * (1 + transferGb / tgtTrafficGb)).toFixed(1));
+  const srcCssrAfter = Number(Math.min(99.9, srcCssr + (offloadPct / 100) * 12).toFixed(2));
+  const srcDropAfter = Number(Math.max(0.2, srcDrop * (1 - offloadPct / 120)).toFixed(2));
+
+  return {
+    source_cell: srcName,
+    source_station: sourceCell,
+    recommended_target_cell: tgtName,
+    target_station: best.cand,
+    distance_m: best.dist,
+    offload_pct: offloadPct,
+    transfer_gb: transferGb,
+    reason_vn: `Đề xuất chuyển ${offloadPct}% lưu lượng (${transferGb} GB) từ ${srcName} sang hàng xóm rảnh tải ${tgtName} (cách ${best.dist} m, tải ${tgtLoad.toFixed(1)}%).`,
+    before: {
+      source_load_pct: Number(srcLoad.toFixed(1)),
+      target_load_pct: Number(tgtLoad.toFixed(1)),
+      source_cssr: Number(srcCssr.toFixed(2)),
+      source_drop: Number(srcDrop.toFixed(2)),
+    },
+    after: {
+      source_load_pct: srcLoadAfter,
+      target_load_pct: tgtLoadAfter,
+      source_cssr: srcCssrAfter,
+      source_drop: srcDropAfter,
+    },
+  };
+}
+
+// Ham gia lap dot bien luu luong Le Tet (1x / x1.5 / x3 / x5) khop what_if_simulator.py cua Luong Tam Nhu
+function buildLocalWhatIfSurge(multiplier, allStations = [], selectedProvince = "ALL") {
+  const mult = Math.max(1, Number(multiplier || 1));
+  const scoped =
+    selectedProvince === "ALL"
+      ? allStations
+      : allStations.filter(
+          (item) => String(item.province_code || "").toUpperCase() === selectedProvince
+        );
+
+  let newlyDegraded = 0;
+  let highRisk = 0;
+  let mediumRisk = 0;
+
+  const impactedCells = scoped
+    .map((row) => {
+      const cellName = String(row.cell_name || row.station_code || "").trim();
+      const cssrBefore = Number(row.cssr ?? 98);
+      const loadBefore = Number(
+        row.traffic_percent_hour ??
+          (row.a1_rule_group === "A1_rule_vh" ? 88 : row.a1_rule_group === "A1_rule_kt" ? 82 : 45)
+      );
+      const wasDegraded = cssrBefore < 95 || loadBefore >= 85;
+      const loadAfter = Number(Math.min(250, loadBefore * mult).toFixed(1));
+      const overloadRatio = Math.max(0, (loadAfter - 80) / 100);
+      const cssrAfter = Number(Math.max(65, cssrBefore - overloadRatio * 9.5).toFixed(2));
+
+      let riskAfter = "LOW";
+      if (cssrAfter < 95 || loadAfter >= 100) {
+        riskAfter = "HIGH";
+        highRisk += 1;
+      } else if (cssrAfter < 97.5 || loadAfter >= 80) {
+        riskAfter = "MEDIUM";
+        mediumRisk += 1;
+      }
+
+      const isDegradedAfter = cssrAfter < 95 || loadAfter >= 85;
+      if (!wasDegraded && isDegradedAfter) newlyDegraded += 1;
+
+      return {
+        ...row,
+        cell_name: cellName,
+        cssr_before: Number(cssrBefore.toFixed(2)),
+        cssr_after: cssrAfter,
+        load_before_pct: Number(loadBefore.toFixed(1)),
+        load_after_pct: loadAfter,
+        risk_after: riskAfter,
+      };
+    })
+    .sort((a, b) => b.load_after_pct - a.load_after_pct || a.cssr_after - b.cssr_after);
+
+  return {
+    multiplier: mult,
+    summary: {
+      total_cells: impactedCells.length,
+      newly_degraded_count: newlyDegraded,
+      high_risk_count: highRisk,
+      medium_risk_count: mediumRisk,
+    },
+    impacted_cells: impactedCells,
+  };
+}
 
 // Hàm dự báo dự phòng cục bộ theo ngưỡng KPI VNPT NET khi Backend cổng 5000 chưa bật
 function buildOfflinePrediction(station) {
@@ -194,6 +383,9 @@ const Sidebar = ({
   diagnosisLoading = false,
   ttbData = null,
   ttbLoading = false,
+  onShowSonOnMap,
+  surgeMultiplier,
+  onSurgeMultiplierChange,
   loading = false,
   dataSource = "MOCK",
 }) => {
@@ -201,6 +393,93 @@ const Sidebar = ({
   const [activeTab, setActiveTab] = useState("priority");
   const [priorityTierFilter, setPriorityTierFilter] = useState("ALL");
   const [aiPredictions, setAiPredictions] = useState({});
+    const [localSurgeMultiplier, setLocalSurgeMultiplier] = useState(1);
+  const [remoteSurgeData, setRemoteSurgeData] = useState(null);
+  const [remoteSonData, setRemoteSonData] = useState(null);
+  const [sonPreviewActive, setSonPreviewActive] = useState(false);
+
+  const activeSurge = surgeMultiplier !== undefined ? surgeMultiplier : localSurgeMultiplier;
+
+  const handleSurgeChange = (mult) => {
+    setLocalSurgeMultiplier(mult);
+    if (onSurgeMultiplierChange) onSurgeMultiplierChange(mult);
+  };
+
+  // Tinh toan ket qua gia lap Le Tet (#3) cuc bo va tu goi API neu api.js da co
+  const localSurgeData = useMemo(
+    () => buildLocalWhatIfSurge(activeSurge, allStations, selectedProvince),
+    [activeSurge, allStations, selectedProvince]
+  );
+
+  useEffect(() => {
+    let isCancelled = false;
+    const timer = setTimeout(async () => {
+      if (activeSurge <= 1) {
+        if (!isCancelled) setRemoteSurgeData(null);
+        return;
+      }
+      const surgeFn =
+        apiService["simulateWhatIfSurge"] || apiService["getWhatIfSurge"];
+      if (typeof surgeFn !== "function") {
+        if (!isCancelled) setRemoteSurgeData(null);
+        return;
+      }
+      try {
+        const res = await surgeFn({ multiplier: activeSurge, province: selectedProvince });
+        const data = res?.data || res;
+        if (!isCancelled && data?.summary) setRemoteSurgeData(data);
+        else if (!isCancelled) setRemoteSurgeData(null);
+      } catch {
+        if (!isCancelled) setRemoteSurgeData(null);
+      }
+    }, 0);
+    return () => {
+      isCancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeSurge, selectedProvince]);
+
+  // Tinh toan de xuat san tai AI SON (#9) cho Cell dang chon
+  const localSonData = useMemo(
+    () => buildLocalSonRebalance(selectedStation, allStations),
+    [selectedStation, allStations]
+  );
+
+  useEffect(() => {
+    let isCancelled = false;
+    const timer = setTimeout(async () => {
+      if (!selectedStation) {
+        if (!isCancelled) {
+          setRemoteSonData(null);
+          setSonPreviewActive(false);
+        }
+        return;
+      }
+      if (!isCancelled) setSonPreviewActive(false);
+      const sonFn =
+        apiService["getSonRebalance"] || apiService["recommendSonRebalance"];
+      if (typeof sonFn !== "function") {
+        if (!isCancelled) setRemoteSonData(null);
+        return;
+      }
+      try {
+        const cellName = selectedStation.cell_name || selectedStation.station_code;
+        const res = await sonFn(cellName);
+        const data = res?.data || res;
+        if (!isCancelled && data?.before && data?.after) setRemoteSonData(data);
+        else if (!isCancelled) setRemoteSonData(null);
+      } catch {
+        if (!isCancelled) setRemoteSonData(null);
+      }
+    }, 0);
+    return () => {
+      isCancelled = true;
+      clearTimeout(timer);
+    };
+  }, [selectedStation]);
+
+  const surgeData = activeSurge > 1 ? remoteSurgeData || localSurgeData : null;
+  const sonData = remoteSonData || localSonData;
 
   // Đếm nhanh số lượng 3 màu (Đỏ VH / Vàng KT / Xanh Ổn định) theo tỉnh đang chọn
   const colorCounts = useMemo(() => {
@@ -292,7 +571,7 @@ const Sidebar = ({
     }));
 
     try {
-      const response = await predictVnptCellRisk(station);
+    const response = await apiService.predictVnptCellRisk(station);
       setAiPredictions((prev) => ({
         ...prev,
         [cellKey]: {
@@ -322,14 +601,22 @@ const Sidebar = ({
 
   return (
     <aside className="sidebar-container">
-      {/* 1. Tiêu đề thương hiệu NOC và bộ đếm số lượng Trạm / Cell */}
-      <div className="sidebar-header">
+            <div className="sidebar-header">
         <div className="sidebar-brand-row">
           <span className="sidebar-brand-badge">VNPT</span>
-          <div>
+          <div className="sidebar-brand-text">
             <h2 className="sidebar-title">VNPT NetGuard</h2>
             <p className="sidebar-subtitle">Điều hành NOC v2 - Ưu tiên &amp; Chẩn đoán</p>
           </div>
+          {/* Chuong canh bao khan P1/CRITICAL + nut gui Discord (#5a) */}
+          <NotificationBell
+            priorityList={priorityList}
+            selectedProvince={selectedProvince}
+            onSelectCell={(item) => {
+              if (onSelectPriorityCell) onSelectPriorityCell(item);
+              else if (onSelectStation) onSelectStation(item);
+            }}
+          />
         </div>
         <div className="sidebar-counter-row">
           <span>
@@ -341,7 +628,6 @@ const Sidebar = ({
           </span>
         </div>
       </div>
-
       {/* 2. Ô tìm kiếm theo mã Cell (CELL_NAME), tên Trạm (NODE_NAME) hoặc mã Tỉnh */}
       <div className="sidebar-search-wrap">
         <input
@@ -385,6 +671,22 @@ const Sidebar = ({
           </button>
         ))}
       </div>
+            {/* 4b. Thanh Gia lap dot bien luu luong Le Tet / Su kien (#3: 1x | x1.5 | x3 | x5) */}
+      <div className="surge-bar-wrap">
+        <span className="surge-bar-label">Giả lập Lễ Tết:</span>
+        <div className="surge-btn-group">
+          {SURGE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className={`surge-btn ${activeSurge === opt.value ? "active" : ""}`}
+              onClick={() => handleSurgeChange(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* 5. Thanh chuyển 4 Tab điều khiển NOC v2 (Ưu tiên | Cell & AI | Cụm Tầng 3 | Lỗi A4) */}
       <div className="sidebar-tabs">
@@ -420,6 +722,57 @@ const Sidebar = ({
 
       {/* Vùng cuộn hiển thị Panel chẩn đoán Cell đang chọn (#8) + Nội dung Tab hiện tại */}
       <div className="sidebar-scroll-body">
+                {/* KET QUA GIA LAP DOT BIEN LUU LUONG LE TET (#3) */}
+        {surgeData && (
+          <section className="surge-summary-panel">
+            <div className="surge-summary-head">
+              <div>
+                <div className="surge-kicker">GIẢ LẬP LỄ TẾT x{surgeData.multiplier} (#3)</div>
+                <strong>
+                  +{surgeData.summary?.newly_degraded_count ?? 0} Cell mới bị quá tải
+                </strong>
+              </div>
+              <button
+                type="button"
+                className="surge-reset-btn"
+                onClick={() => handleSurgeChange(1)}
+              >
+                Về 1x
+              </button>
+            </div>
+
+            <div className="surge-metrics-strip">
+              <div className="surge-metric-box">
+                <span>Nguy cơ sập (HIGH)</span>
+                <strong className="text-high">{surgeData.summary?.high_risk_count ?? 0}</strong>
+              </div>
+              <div className="surge-metric-box">
+                <span>Cảnh báo (MED)</span>
+                <strong className="text-med">{surgeData.summary?.medium_risk_count ?? 0}</strong>
+              </div>
+            </div>
+
+            <div className="surge-top-list">
+              <div className="surge-list-title">Top Cell nguy cơ sập trước (bấm để tới trạm):</div>
+              {(surgeData.impacted_cells || []).slice(0, 5).map((cell, idx) => (
+                <button
+                  key={cell.cell_name || idx}
+                  type="button"
+                  className={`surge-cell-row risk-${String(cell.risk_after || "LOW").toLowerCase()}`}
+                  onClick={() => {
+                    if (onSelectPriorityCell) onSelectPriorityCell(cell);
+                    else if (onSelectStation) onSelectStation(cell);
+                  }}
+                >
+                  <span className="surge-cell-name">{cell.cell_name}</span>
+                  <span className="surge-cell-stat">
+                    Tải {cell.load_after_pct}% | CSSR {cell.cssr_after}%
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
                {/* PANEL CHẨN ĐOÁN NGUYÊN NHÂN LỖI CELL (#8 + PLAYBOOK #2a + TIME-TO-BREACH #7) */}
         {selectedStation && (
           <div className="selected-cell-detail-stack">
@@ -613,6 +966,75 @@ const Sidebar = ({
             <TimeToBreachCard ttbData={ttbData} loading={ttbLoading} />
           </div>
         )}
+            {/* Biểu đồ cột ngang giải thích quyết định AI - XAI (#2b) */}
+            <XaiChartCard station={selectedStation} />
+
+                     {/* Mục Đề xuất San tải AI (SON) - Bảng Before vs After (#9) */}
+                    {sonData && (
+                      <div className="son-panel-box">
+                        <div className="son-panel-header">
+                          <strong>Đề xuất San tải AI (SON - #9)</strong>
+                          {sonData.recommended_target_cell && (
+                            <span className="son-offload-badge">
+                              Chuyển {sonData.offload_pct}% ({sonData.transfer_gb} GB)
+                            </span>
+                          )}
+                        </div>
+                        <p className="son-reason">{sonData.reason_vn}</p>
+
+                        {sonData.recommended_target_cell && (
+                          <>
+                            <table className="son-compare-table">
+                              <thead>
+                                <tr>
+                                  <th>Chỉ số</th>
+                                  <th>Before</th>
+                                  <th>After (SON)</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                <tr>
+                                  <td>Tải Cell nguồn</td>
+                                  <td className="son-before">{sonData.before?.source_load_pct}%</td>
+                                  <td className="son-after">{sonData.after?.source_load_pct}%</td>
+                                </tr>
+                                <tr>
+                                  <td>Tải Cell đích ({sonData.recommended_target_cell})</td>
+                                  <td>{sonData.before?.target_load_pct}%</td>
+                                  <td className="son-after">{sonData.after?.target_load_pct}%</td>
+                                </tr>
+                                <tr>
+                                  <td>CSSR nguồn</td>
+                                  <td className="son-before">{sonData.before?.source_cssr}%</td>
+                                  <td className="son-after">{sonData.after?.source_cssr}%</td>
+                                </tr>
+                                <tr>
+                                  <td>Service Drop nguồn</td>
+                                  <td className="son-before">{sonData.before?.source_drop}%</td>
+                                  <td className="son-after">{sonData.after?.source_drop}%</td>
+                                </tr>
+                              </tbody>
+                            </table>
+
+                            <button
+                              type="button"
+                              className={`son-map-btn ${sonPreviewActive ? "active" : ""}`}
+                              onClick={() => {
+                                const nextState = !sonPreviewActive;
+                                setSonPreviewActive(nextState);
+                                if (onShowSonOnMap) {
+                                  onShowSonOnMap(nextState ? sonData : null);
+                                }
+                              }}
+                            >
+                              {sonPreviewActive
+                                ? "Đang bật tia san tải trên bản đồ (Bấm để ẩn)"
+                                : "Hiển thị tia san tải trên bản đồ"}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
 
         {/* TAB 1 (MỚI #4): Bảng xếp hạng ưu tiên cứu hỏa P1 (Đỏ) / P2 (Cam) / P3 (Vàng) */}
         {activeTab === "priority" && (

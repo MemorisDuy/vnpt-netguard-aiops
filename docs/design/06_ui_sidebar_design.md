@@ -189,3 +189,32 @@ Nhằm giúp thành viên kiểm thử và giảng viên ngoài ngành viễn th
 - Chạy `npm run lint` tại `frontend-webgis/`: 0 lỗi, 0 cảnh báo.
 - Chạy `npm run build` tại `frontend-webgis/`: thành công (`736 modules transformed`, `built in 1.41s`, 0 lỗi).
 - Bàn giao: Mở Pull Request từ nhánh `feature/truong-ttb-chart-playbook` về `main` để **Nguyễn Ngọc Duy** kiểm thử End-to-End ngày 19/12.
+
+---
+
+## 8. Cập nhật Triển khai Midterm UI Suite (Nhánh `feature/truong-midterm-ui-suite`)
+
+### 8.1. Chuông Cảnh báo Khẩn NOC và Gửi Cảnh báo Discord (`#5a` - `NotificationBell.jsx`)
+- **Tệp triển khai:** `frontend-webgis/src/components/NotificationBell.jsx` và `NotificationBell.css`, gắn trực tiếp tại thanh Header của `Sidebar.jsx`.
+- **Chức năng chính:**
+  - Hiển thị nút chuông kèm badge đếm màu đỏ tổng hợp các Cell hạng `P1` hoặc mức độ `CRITICAL`.
+  - Bấm mở dropdown liệt kê danh sách Cell khẩn cấp; bấm vào bất kỳ dòng nào sẽ gọi `onSelectPriorityCell` / `onSelectStation` để bản đồ tự bay `flyTo` tới đúng tọa độ trạm và mở Panel Chẩn đoán.
+  - Bấm nút **Gửi cảnh báo Discord** gửi gói tin cảnh báo qua hàm dịch vụ `sendDiscordAlert` hoặc `POST /api/alerts/discord`, có trạng thái đang gửi và thông báo phản hồi an toàn khi chưa cấu hình `DISCORD_WEBHOOK_URL` (`SKIPPED_NO_WEBHOOK`).
+
+### 8.2. Bảng Đề xuất San tải AI SON Before vs After (`#9` - Trong Panel Chẩn đoán)
+- Bổ sung mục **Đề xuất San tải AI (SON - #9)** ngay bên dưới Phác đồ 4 bước trong Panel Chẩn đoán của `Sidebar.jsx`, đồng bộ 100% cấu trúc dữ liệu của `ai-service/son_optimizer.py` (Lương Tâm Như).
+- Hiển thị lý do tiếng Việt, Cell hàng xóm rảnh tải (`recommended_target_cell`), tỷ lệ san tải (`offload_pct`, `transfer_gb`), bảng đối chiếu **Before vs After (SON)** trên 4 chỉ số (`Tải Cell nguồn`, `Tải Cell đích`, `CSSR nguồn`, `Service Drop nguồn`).
+- Nút **Hiển thị tia san tải trên bản đồ** kích hoạt callback `onShowSonOnMap(sonData)` để sẵn sàng đồng bộ lớp tia san tải với bản đồ Web GIS của Võ Ngọc Quý mà không chỉnh sửa `components/Map/`.
+
+### 8.3. Biểu đồ Giải thích Quyết định AI - Explainable AI (`#2b` - `XaiChartCard.jsx`)
+- **Tệp triển khai:** `frontend-webgis/src/components/XaiChartCard.jsx` và `XaiChartCard.css`, gắn trong khu vực chi tiết Cell đang chọn ngay dưới `TimeToBreachCard`.
+- Sử dụng thư viện **Recharts** (`ResponsiveContainer`, `BarChart layout="vertical"`, `Bar`, `Cell`, `Tooltip`) vẽ biểu đồ cột ngang thể hiện tỷ trọng `% đóng góp` (tổng 100%) của 4 nhóm yếu tố (`CSSR`, `Service Drop`, `Tải giờ cao điểm`, `Cờ A1/A4`) theo đúng hợp đồng `ai-service/xai_explainer.py`, phân biệt màu đỏ (kéo rủi ro tăng) và xanh lá (giữ mạng ổn định) kèm câu tóm tắt tiếng Việt `summary_vn`.
+
+### 8.4. Thanh Giả lập Đột biến Lưu lượng Lễ Tết / Sự kiện (`#3` - `1x | x1.5 | x3 | x5`)
+- Tích hợp thanh chọn nhanh **Giả lập Lễ Tết (`1x | x1.5 | x3 | x5`)** ngay trên Sidebar, đồng bộ công thức mô phỏng `ai-service/what_if_simulator.py` và hỗ trợ prop điều phối `surgeMultiplier`, `onSurgeMultiplierChange` cho kiểm thử End-to-End.
+- Khi chọn `x1.5`, `x3` hoặc `x5`, hiển thị ngay khung kết quả gồm **số Cell mới bị quá tải (`newly_degraded_count`)**, số Cell `HIGH` / `MEDIUM` và danh sách **Top 5 Cell nguy cơ sập trước** (bấm vào từng Cell để di chuyển bản đồ tới trạm).
+
+### 8.5. Kiểm thử Xác nhận và Bàn giao Trước Mốc Đóng băng Code 22/12
+- Phạm vi tệp bàn giao: `NotificationBell.jsx/.css`, `XaiChartCard.jsx/.css`, `Sidebar.jsx/.css` và `docs/design/06_ui_sidebar_design.md` (0 chỉnh sửa `MapContainer.jsx` hay thư mục `components/Map/`, 0 icon/emoji).
+- Đạt `npm run lint` (0 lỗi ESLint) và `npm run build` thành công.
+- Mở Pull Request từ nhánh `feature/truong-midterm-ui-suite` về `main` để **Nguyễn Ngọc Duy** kiểm thử End-to-End và đồng bộ `onShowSonOnMap`, `surgeMultiplier` với bản đồ của Võ Ngọc Quý.
