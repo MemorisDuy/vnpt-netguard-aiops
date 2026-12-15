@@ -40,8 +40,8 @@ function buildLocalA4Breakdown(stationList = [], provinceCode = "ALL") {
     provinceCode === "ALL"
       ? stationList
       : stationList.filter(
-          (item) => String(item.province_code || "").toUpperCase() === provinceCode
-        );
+        (item) => String(item.province_code || "").toUpperCase() === provinceCode
+      );
 
   const validFlagSet = new Set(A4_CATALOG.map((item) => item.flag));
   const flagCellSets = {};
@@ -95,8 +95,8 @@ function buildMockPriorityRanking(stationList = [], provinceCode = "ALL") {
     provinceCode === "ALL"
       ? stationList
       : stationList.filter(
-          (item) => String(item.province_code || "").toUpperCase() === provinceCode
-        );
+        (item) => String(item.province_code || "").toUpperCase() === provinceCode
+      );
 
   // Đếm số Cell đang suy giảm trong cùng một trạm eNodeB (1..3)
   const affectedByNode = {};
@@ -171,8 +171,8 @@ function buildMockPriorityRanking(stationList = [], provinceCode = "ALL") {
         cell.a1_rule_group === "A1_rule_vh"
           ? "Phòng Vận hành"
           : cell.a1_rule_group === "A1_rule_kt"
-          ? "Phòng Kỹ thuật"
-          : "Ổn định";
+            ? "Phòng Kỹ thuật"
+            : "Ổn định";
 
       return {
         ...cell,
@@ -263,11 +263,57 @@ function buildMockDiagnosis(station, allStations = []) {
     }
   }
 
-  const department =
+    const department =
     station.a1_rule_group === "A1_rule_vh"
       ? "Phòng Vận hành"
       : station.a1_rule_group === "A1_rule_kt"
-      ? "Phòng Kỹ thuật"
+        ? "Phòng Kỹ thuật"
+        : null;
+
+  // Bo sung phac do 4 buoc xu ly va link Google Maps dong bo voi diagnosisController.js cua Vo Anh Thao
+  const playbookMap = {
+    RRC: {
+      action_mode: "FIELD_DISPATCH",
+      estimated_minutes: 60,
+      playbook_steps: [
+        "Kiểm tra cảnh báo RRC và KPI của Cell bị suy giảm.",
+        "Kiểm tra tình trạng ăng-ten, cáp kết nối và thiết bị RRU tại hiện trường.",
+        "Đo kiểm chất lượng tín hiệu và xác minh vùng phủ của Cell.",
+        "Đối chiếu lại KPI sau khi xử lý và xác nhận kết quả.",
+      ],
+    },
+    S1: {
+      action_mode: "FIELD_DISPATCH",
+      estimated_minutes: 90,
+      playbook_steps: [
+        "Kiểm tra cảnh báo S1 của các Cell thuộc cùng trạm eNodeB.",
+        "Kiểm tra kết nối truyền dẫn giữa eNodeB và mạng lõi.",
+        "Kiểm tra thiết bị truyền dẫn, cáp quang và nguồn điện tại trạm.",
+        "Xác minh trạng thái báo hiệu S1 và theo dõi KPI sau xử lý.",
+      ],
+    },
+    "E-RAB": {
+      action_mode: "REMOTE_FIX",
+      estimated_minutes: 30,
+      playbook_steps: [
+        "Kiểm tra tỷ lệ rớt kết nối và bộ đếm E-RAB bất thường.",
+        "Phân tích nhật ký kết nối và mức sử dụng tài nguyên mạng.",
+        "Rà soát cấu hình E-RAB và đề xuất điều chỉnh nếu cần thiết.",
+        "Theo dõi tỷ lệ rớt kết nối và đánh giá lại KPI.",
+      ],
+    },
+  };
+  const playbook = playbookMap[diagnosis] || {
+    action_mode: null,
+    estimated_minutes: null,
+    playbook_steps: [],
+  };
+
+  const lat = Number(station.latitude);
+  const lng = Number(station.longitude);
+  const googleMapsUrl =
+    Number.isFinite(lat) && Number.isFinite(lng)
+      ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
       : null;
 
   return {
@@ -275,6 +321,8 @@ function buildMockDiagnosis(station, allStations = []) {
     node_name: nodeName,
     enodeb_id: station.enodeb_id ?? null,
     province_code: station.province_code || "VN",
+    latitude: Number.isFinite(lat) ? lat : null,
+    longitude: Number.isFinite(lng) ? lng : null,
     sta_datetime: station.updated_at || new Date().toISOString(),
     diagnosis,
     is_anomaly: isAnomaly,
@@ -282,6 +330,10 @@ function buildMockDiagnosis(station, allStations = []) {
     department,
     recommendation,
     reason,
+    action_mode: playbook.action_mode,
+    playbook_steps: playbook.playbook_steps,
+    estimated_minutes: playbook.estimated_minutes,
+    google_maps_url: googleMapsUrl,
     total_cells: totalCells,
     comparable_cells: comparableCells,
     affected_cells: affectedCells,
@@ -312,6 +364,8 @@ function App() {
   );
   const [diagnosisData, setDiagnosisData] = useState(null);
   const [diagnosisLoading, setDiagnosisLoading] = useState(false);
+  const [ttbData, setTtbData] = useState(null);
+  const [ttbLoading, setTtbLoading] = useState(false);
   const [dataSource, setDataSource] = useState("MOCK");
   const [preferMode, setPreferMode] = useState("AUTO"); // "AUTO" | "MOCK"
   const [loading, setLoading] = useState(true);
@@ -452,8 +506,8 @@ function App() {
         const rows = Array.isArray(response?.data)
           ? response.data
           : Array.isArray(response)
-          ? response
-          : [];
+            ? response
+            : [];
         if (!isCancelled && rows.length > 0) {
           setPriorityList(rows);
         } else if (!isCancelled) {
@@ -519,6 +573,50 @@ function App() {
       clearTimeout(timer);
     };
   }, [selectedStation, allStations, dataSource, preferMode]);
+    // 6a. Tải dự báo Time-to-Breach và chuỗi KPI 12 giờ (#7) mỗi khi người dùng chọn 1 Cell
+  useEffect(() => {
+    let isCancelled = false;
+
+    const timer = setTimeout(async () => {
+      if (!selectedStation) {
+        if (!isCancelled) {
+          setTtbData(null);
+          setTtbLoading(false);
+        }
+        return;
+      }
+
+      const cellName = selectedStation.cell_name || selectedStation.station_code;
+      const hasTtbApi = typeof apiService.getTimeToBreach === "function";
+
+      if (!hasTtbApi || !cellName) {
+        if (!isCancelled) {
+          setTtbData(null);
+          setTtbLoading(false);
+        }
+        return;
+      }
+
+      try {
+        if (!isCancelled) setTtbLoading(true);
+        const response = await apiService.getTimeToBreach(cellName);
+        if (!isCancelled) {
+          setTtbData(response);
+        }
+      } catch {
+        if (!isCancelled) {
+          setTtbData(null);
+        }
+      } finally {
+        if (!isCancelled) setTtbLoading(false);
+      }
+    }, 0);
+
+    return () => {
+      isCancelled = true;
+      clearTimeout(timer);
+    };
+  }, [selectedStation]);
 
   // 7. Lọc danh sách Trạm / Cell theo 4 điều kiện: Mức rủi ro + Tỉnh + Nhóm lỗi VNPT + Từ khóa tìm kiếm
   const filteredStations = useMemo(() => {
@@ -690,6 +788,8 @@ function App() {
         onSelectPriorityCell={handleSelectPriorityCell}
         diagnosisData={diagnosisData}
         diagnosisLoading={diagnosisLoading}
+        ttbData={ttbData}
+        ttbLoading={ttbLoading}
         loading={loading}
         dataSource={dataSource}
       />
@@ -790,9 +890,16 @@ function App() {
         </header>
 
         <main className="app-main">
-          {/* Truyền trực tiếp prop clusters và trạng thái chọn vùng sang MapContainer của Võ Ngọc Quý */}
+          {/* Tuần 7 - Đồng bộ bộ lọc cho lớp Domino.
+    Phụ trách bổ sung: Võ Ngọc Quý (Web GIS Engineer & QA).
+    Giữ nguyên các chức năng hiện tại của bản đồ. */}
+
           <MapContainer
             stations={filteredStations}
+            selectedProvince={selectedProvince}
+            selectedRisk={selectedRisk}
+            selectedRuleGroup={selectedRuleGroup}
+            searchTerm={searchTerm}
             selectedStation={selectedStation}
             onSelectStation={handleSelectStation}
             clusters={filteredClusters}

@@ -21,6 +21,17 @@ const DEFAULT_SECTOR_RADIUS_METERS = 500;
 const DEFAULT_SECTOR_BEAMWIDTH_DEG = 65;
 const SECTOR_ARC_STEPS = 12;
 
+// Tham số mặc định cho phân tích hiệu ứng Domino lan truyền nghẽn sóng (Tính năng #1 - Tuần 7)
+const DEFAULT_DOMINO_RADIUS_METERS = 3000;
+const DEFAULT_DOMINO_MAX_ANGLE_DIFF_DEG = 65;
+
+// Bảng ánh xạ mức độ lan truyền Domino theo impact_score (0..1) đồng bộ thiết kế Web GIS
+const DOMINO_IMPACT_METADATA = {
+    HIGH: { label_vn: 'Nguy cơ lan truyền cao', color: '#ff3b5c' },
+    MEDIUM: { label_vn: 'Nguy cơ lan truyền trung bình', color: '#f59e0b' },
+    LOW: { label_vn: 'Nguy cơ lan truyền thấp', color: '#38bdf8' }
+};
+
 // Bảng ánh xạ hiển thị cho phân loại vùng phủ sóng (Lõm sóng vật lý vs Nghẽn tải)
 const COVERAGE_ISSUE_METADATA = {
     COVERAGE_HOLE: { label_vn: 'Lõm sóng vật lý', color: '#7c3aed' },
@@ -1955,13 +1966,630 @@ const getSectorsGeoJSON = async (req, res) => {
     }
 };
 
+/**
+ * Hàm tính góc phương vị mặt cầu (bearing, 0..360 độ theo chiều kim đồng hồ từ hướng Bắc)
+ * từ tọa độ nguồn (lat1, lng1) tới tọa độ đích (lat2, lng2), tương đương DEGREES(ST_Azimuth(...)).
+ */
+const calculateForwardBearingDeg = (lat1, lng1, lat2, lng2) => {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const toDeg = (rad) => (rad * 180) / Math.PI;
+    const phi1 = toRad(lat1);
+    const phi2 = toRad(lat2);
+    const dLng = toRad(lng2 - lng1);
+    const y = Math.sin(dLng) * Math.cos(phi2);
+    const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLng);
+    return (toDeg(Math.atan2(y, x)) + 360) % 360;
+};
+
+/**
+ * Hàm tính độ lệch góc vòng tròn nhỏ nhất giữa 2 góc phương vị (0..180 độ).
+ */
+const calculateCircularAngleDiffDeg = (angleA, angleB) => {
+    const diff = (((Number(angleA) - Number(angleB)) % 360) + 540) % 360 - 180;
+    return Math.abs(diff);
+};
+
+/**
+ * Chuẩn hóa bản ghi cặp láng giềng Domino thành đối tượng luồng lan truyền kèm impact_score (0..1),
+ * predicted_load_delta_pct và tọa độ nguồn -> đích (GeoJSON LineString & Leaflet positions).
+ */
+const evaluateDominoFlowPair = (pair, radiusMeters, maxAngleDiffDeg) => {
+    const distanceM = Number(parseSafeNumber(pair.distance_m, 0).toFixed(1));
+    const bearingAb = Number(parseSafeNumber(pair.bearing_ab, 0).toFixed(1));
+    const sourceAngleDiff = Number(parseSafeNumber(pair.source_angle_diff, 0).toFixed(1));
+    const targetAngleDiff = Number(parseSafeNumber(pair.target_angle_diff, 0).toFixed(1));
+    const azimuthDiffDeg = Number(((sourceAngleDiff + targetAngleDiff) / 2).toFixed(1));
+    const opposingAzimuthDiffDeg = Number(
+        parseSafeNumber(
+            pair.opposing_azimuth_diff_deg,
+            calculateCircularAngleDiffDeg(
+                pair.source_azimuth_deg,
+                (parseSafeNumber(pair.target_azimuth_deg, 0) + 180) % 360
+            )
+        ).toFixed(1)
+    );
+
+    const sourceCoverage = String(pair.source_coverage_issue || 'NONE').toUpperCase();
+    const sourceA1Group = pair.source_a1_rule_group || 'NORMAL';
+    const sourceCssr = parseSafeNumber(pair.source_cssr, 95.0);
+    const sourceDrop = parseSafeNumber(pair.source_service_drop_all, 1.0);
+    const sourceTrafficGb = parseSafeNumber(pair.source_traffic_gb, 4.0);
+    const sourceTrafficPct = parseSafeNumber(pair.source_traffic_percent_hour, 100.0);
+    const sourceA4Flags = Array.isArray(pair.source_a4_flags) ? pair.source_a4_flags : [];
+
+    const targetCoverage = String(pair.target_coverage_issue || 'NONE').toUpperCase();
+    const targetA1Group = pair.target_a1_rule_group || 'NORMAL';
+    const targetTrafficGb = parseSafeNumber(pair.target_traffic_gb, 4.0);
+    const targetTrafficPct = parseSafeNumber(pair.target_traffic_percent_hour, 100.0);
+    const targetIsAnomaly = Boolean(pair.target_is_anomaly);
+
+    // 4 thành phần chuẩn hóa [0..1] tính điểm tác động Domino (impact_score trong đoạn 0..1)
+    const proximityFactor = Math.max(0, Math.min(1, 1 - distanceM / radiusMeters));
+    const alignmentFactor = Math.max(0, Math.min(1, 1 - azimuthDiffDeg / maxAngleDiffDeg));
+
+    let sourceSeverityFactor = 0.6;
+    if (sourceCoverage === 'CONGESTION') {
+        sourceSeverityFactor = Math.min(1, Math.max(0.65, sourceTrafficPct / 500.0));
+    } else {
+        const vhIntensity = (100.0 - sourceCssr) / 15.0 + sourceDrop / 20.0;
+        const holeBonus = sourceCoverage === 'COVERAGE_HOLE' ? 0.15 : 0;
+        sourceSeverityFactor = Math.min(1, Math.max(0.55, vhIntensity) + holeBonus);
+    }
+
+    const hasHandoverFlag = sourceA4Flags.some(
+        (flag) => flag === 'A4_hoprepfailure' || flag === 'A4_hoexefailure'
+    );
+    const targetLoadPressure = Math.min(1, Math.max(0, targetTrafficPct / 120.0));
+    const handoverPressureFactor = hasHandoverFlag
+        ? Math.min(1, 0.55 + 0.45 * targetLoadPressure)
+        : Math.min(1, 0.4 * targetLoadPressure + (targetIsAnomaly ? 0.35 : 0.1));
+
+    const rawImpactScore =
+        0.35 * proximityFactor +
+        0.3 * alignmentFactor +
+        0.2 * sourceSeverityFactor +
+        0.15 * handoverPressureFactor;
+    const impactScore = Number(Math.min(1, Math.max(0, rawImpactScore)).toFixed(4));
+
+    const impactLevel = impactScore >= 0.75 ? 'HIGH' : impactScore >= 0.4 ? 'MEDIUM' : 'LOW';
+    const impactMeta = DOMINO_IMPACT_METADATA[impactLevel];
+
+    // Ước lượng lưu lượng tràn sang Cell đích và tỷ lệ phần trăm tăng tải dự kiến (predicted_load_delta_pct)
+    const spilloverRatio = (sourceCoverage === 'CONGESTION' ? 0.3 : 0.22) * impactScore;
+    const predictedSpilloverGb = Number((sourceTrafficGb * spilloverRatio).toFixed(2));
+    const predictedLoadDeltaPct = Number(
+        Math.min(100, (predictedSpilloverGb / Math.max(1.0, targetTrafficGb)) * 100).toFixed(1)
+    );
+    const predictedTargetTrafficGb = Number((targetTrafficGb + predictedSpilloverGb).toFixed(2));
+    const predictedTargetLoadPct = Number((targetTrafficPct + predictedLoadDeltaPct).toFixed(1));
+
+    const sourceLat = Number(pair.source_lat);
+    const sourceLng = Number(pair.source_lng);
+    const targetLat = Number(pair.target_lat);
+    const targetLng = Number(pair.target_lng);
+
+    const geometry =
+        typeof pair.geometry === 'string'
+            ? JSON.parse(pair.geometry)
+            : pair.geometry || {
+                  type: 'LineString',
+                  coordinates: [
+                      [sourceLng, sourceLat],
+                      [targetLng, targetLat]
+                  ]
+              };
+
+    const flowId = `${pair.source_cell}__TO__${pair.target_cell}`;
+
+    return {
+        id: flowId,
+        source_cell: pair.source_cell,
+        source_node: pair.source_node,
+        source_province: pair.source_province,
+        source_province_code: pair.source_province_code,
+        source_lat: sourceLat,
+        source_lng: sourceLng,
+        source_azimuth_deg: parseSafeNumber(pair.source_azimuth_deg, 0),
+        source_beamwidth_deg: parseSafeNumber(pair.source_beamwidth_deg, DEFAULT_SECTOR_BEAMWIDTH_DEG),
+        source_coverage_issue: sourceCoverage,
+        source_a1_rule_group: sourceA1Group,
+        source_traffic_gb: sourceTrafficGb,
+        source_traffic_percent_hour: sourceTrafficPct,
+        source_a4_flags: sourceA4Flags,
+        target_cell: pair.target_cell,
+        target_node: pair.target_node,
+        target_province: pair.target_province,
+        target_province_code: pair.target_province_code,
+        target_lat: targetLat,
+        target_lng: targetLng,
+        target_azimuth_deg: parseSafeNumber(pair.target_azimuth_deg, 0),
+        target_beamwidth_deg: parseSafeNumber(pair.target_beamwidth_deg, DEFAULT_SECTOR_BEAMWIDTH_DEG),
+        target_coverage_issue: targetCoverage,
+        target_a1_rule_group: targetA1Group,
+        target_traffic_gb: targetTrafficGb,
+        target_traffic_percent_hour: targetTrafficPct,
+        target_is_anomaly: targetIsAnomaly,
+        distance_m: distanceM,
+        distance_meters: distanceM,
+        bearing_ab: bearingAb,
+        source_angle_diff: sourceAngleDiff,
+        target_angle_diff: targetAngleDiff,
+        azimuth_diff_deg: azimuthDiffDeg,
+        opposing_azimuth_diff_deg: opposingAzimuthDiffDeg,
+        has_handover_flag: hasHandoverFlag,
+        impact_score: impactScore,
+        impact_level: impactLevel,
+        impact_label_vn: impactMeta.label_vn,
+        impact_color: impactMeta.color,
+        predicted_load_delta_pct: predictedLoadDeltaPct,
+        predicted_spillover_gb: predictedSpilloverGb,
+        predicted_target_traffic_gb: predictedTargetTrafficGb,
+        predicted_target_load_pct: predictedTargetLoadPct,
+        source: {
+            cell_name: pair.source_cell,
+            node_name: pair.source_node,
+            province: pair.source_province,
+            province_code: pair.source_province_code,
+            latitude: sourceLat,
+            longitude: sourceLng,
+            position: [sourceLat, sourceLng],
+            azimuth_deg: parseSafeNumber(pair.source_azimuth_deg, 0),
+            coverage_issue: sourceCoverage,
+            a1_rule_group: sourceA1Group
+        },
+        target: {
+            cell_name: pair.target_cell,
+            node_name: pair.target_node,
+            province: pair.target_province,
+            province_code: pair.target_province_code,
+            latitude: targetLat,
+            longitude: targetLng,
+            position: [targetLat, targetLng],
+            azimuth_deg: parseSafeNumber(pair.target_azimuth_deg, 0),
+            coverage_issue: targetCoverage,
+            a1_rule_group: targetA1Group
+        },
+        positions: [
+            [sourceLat, sourceLng],
+            [targetLat, targetLng]
+        ],
+        geometry
+    };
+};
+
+/**
+ * ==============================================================================
+ * CHỨC NĂNG 6 (TÍNH NĂNG #1): CẢNH BÁO HIỆU ỨNG DOMINO LAN TRUYỀN NGHẼN SÓNG
+ * ==============================================================================
+ * Tuyến đường (Routes):
+ * - GET /api/spatial/domino?province=...&radius=3000
+ * - GET /api/spatial/domino-flow?province=...&radius=3000
+ *
+ * Tham số truy vấn tùy chọn (Query Parameters):
+ * - province (hoặc province_code / area): Lọc theo mã tỉnh (CTO, BTE, AGG, HCM) hoặc tên tỉnh
+ * - radius: Bán kính quét trạm/Cell hàng xóm tính bằng mét (mặc định 3000 m, tối đa 50000 m)
+ * - max_angle_diff: Độ lệch góc phương vị đối diện tối đa cho mỗi búp sóng (mặc định 65 độ, tối đa 180 độ)
+ * - cell_name: Lọc luồng Domino xuất phát từ 1 Cell nguồn cụ thể
+ * - min_impact: Lọc chỉ giữ các luồng có impact_score >= min_impact (trong [0, 1], mặc định 0)
+ * - limit: Số luồng Domino tối đa trả về (mặc định 100, tối đa 200)
+ *
+ * Nghiệp vụ & Hình học PostGIS:
+ * - Tìm các Cell nguồn đang ở trạng thái CONGESTION hoặc A1_rule_vh.
+ * - Dùng PostGIS ST_DWithin(a.geom::geography, b.geom::geography, $1) tìm Cell khác trạm trong bán kính radius.
+ * - Dùng ST_Azimuth kiểm tra góc chiếu từ nguồn -> đích và góc đối diện từ đích -> nguồn.
+ * - Tính impact_score (0..1), predicted_load_delta_pct, kèm tọa độ nguồn -> đích (GeoJSON LineString).
+ * - Có cơ chế dự phòng Offline trên tập 33 Cell đồng bộ khi chưa bật Docker PostgreSQL/PostGIS.
+ */
+const getDominoFlow = async (req, res) => {
+    try {
+        const {
+            province,
+            province_code,
+            area,
+            radius = DEFAULT_DOMINO_RADIUS_METERS,
+            max_angle_diff = DEFAULT_DOMINO_MAX_ANGLE_DIFF_DEG,
+            cell_name,
+            min_impact = 0,
+            limit = 100
+        } = req.query;
+
+        // 1. Xác thực tham số radius (mét)
+        const radiusMeters = parseFloat(radius);
+        if (isNaN(radiusMeters) || radiusMeters <= 0 || radiusMeters > 50000) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tham số radius (mét) của Domino phải là số dương trong khoảng (0, 50000]'
+            });
+        }
+
+        // 2. Xác thực ngưỡng lệch góc phương vị đối diện (độ)
+        const maxAngleDiffDeg = parseFloat(max_angle_diff);
+        if (isNaN(maxAngleDiffDeg) || maxAngleDiffDeg <= 0 || maxAngleDiffDeg > 180) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tham số max_angle_diff (độ) phải nằm trong khoảng (0, 180]'
+            });
+        }
+
+        // 3. Xác thực ngưỡng min_impact (0..1)
+        const minImpactScore = parseFloat(min_impact);
+        if (isNaN(minImpactScore) || minImpactScore < 0 || minImpactScore > 1) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tham số min_impact phải nằm trong khoảng [0, 1]'
+            });
+        }
+
+        // 4. Chuẩn hóa bộ lọc tỉnh, cell_name và limit
+        const rawProvince = province ?? province_code ?? area;
+        let appliedProvinceFilter = 'ALL';
+        if (rawProvince !== undefined && String(rawProvince).trim() !== '') {
+            const trimmedProvince = String(rawProvince).trim();
+            if (trimmedProvince.length > 80) {
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Tham số province không hợp lệ (tối đa 80 ký tự)'
+                });
+            }
+            if (trimmedProvince.toUpperCase() !== 'ALL') {
+                appliedProvinceFilter = trimmedProvince;
+            }
+        }
+
+        const appliedCellFilter =
+            cell_name !== undefined && String(cell_name).trim() !== ''
+                ? String(cell_name).trim()
+                : '';
+
+        const parsedLimit = parseInt(limit, 10);
+        const safeLimit = isNaN(parsedLimit) || parsedLimit <= 0 ? 100 : Math.min(parsedLimit, 200);
+
+        // 5. Xây dựng điều kiện WHERE tham số hóa ($1 = radiusMeters, $2 = maxAngleDiffDeg)
+        const values = [radiusMeters, maxAngleDiffDeg];
+        const sourceConditions = [];
+
+        if (appliedProvinceFilter !== 'ALL') {
+            values.push(appliedProvinceFilter.toUpperCase());
+            const codeIdx = values.length;
+            values.push(`%${appliedProvinceFilter}%`);
+            const textIdx = values.length;
+            sourceConditions.push(
+                `(UPPER(c.province_code) = $${codeIdx} OR UPPER(RIGHT(c.cell_name, 3)) = $${codeIdx} OR c.province ILIKE $${textIdx})`
+            );
+        }
+
+        if (appliedCellFilter !== '') {
+            values.push(appliedCellFilter);
+            sourceConditions.push(`UPPER(c.cell_name) = UPPER($${values.length})`);
+        }
+
+        const extraSourceWhere =
+            sourceConditions.length > 0 ? `AND ${sourceConditions.join(' AND ')}` : '';
+
+        const query = `
+            WITH source_cells AS (
+                SELECT
+                    c.id,
+                    c.node_name,
+                    c.cell_name,
+                    c.province,
+                    COALESCE(NULLIF(c.province_code, ''), RIGHT(c.cell_name, 3)) AS province_code,
+                    c.latitude,
+                    c.longitude,
+                    COALESCE(c.azimuth_deg, 0.0) AS azimuth_deg,
+                    COALESCE(c.beamwidth_deg, ${DEFAULT_SECTOR_BEAMWIDTH_DEG}.0) AS beamwidth_deg,
+                    COALESCE(NULLIF(c.coverage_issue, ''), 'NONE') AS coverage_issue,
+                    c.cssr,
+                    c.service_drop_all,
+                    c.traffic_gb,
+                    c.traffic_percent_hour,
+                    COALESCE(c.a1_rule_group, 'NORMAL') AS a1_rule_group,
+                    COALESCE(c.a4_flags, '{}'::text[]) AS a4_flags,
+                    COALESCE(c.is_anomaly, FALSE) AS is_anomaly,
+                    COALESCE(c.geom, ST_SetSRID(ST_MakePoint(c.longitude, c.latitude), 4326)) AS cell_geom
+                FROM network_cells c
+                WHERE (
+                    UPPER(COALESCE(c.coverage_issue, 'NONE')) = 'CONGESTION'
+                    OR UPPER(COALESCE(c.a1_rule_group, 'NORMAL')) = 'A1_RULE_VH'
+                )
+                ${extraSourceWhere}
+            ),
+            target_cells AS (
+                SELECT
+                    c.id,
+                    c.node_name,
+                    c.cell_name,
+                    c.province,
+                    COALESCE(NULLIF(c.province_code, ''), RIGHT(c.cell_name, 3)) AS province_code,
+                    c.latitude,
+                    c.longitude,
+                    COALESCE(c.azimuth_deg, 0.0) AS azimuth_deg,
+                    COALESCE(c.beamwidth_deg, ${DEFAULT_SECTOR_BEAMWIDTH_DEG}.0) AS beamwidth_deg,
+                    COALESCE(NULLIF(c.coverage_issue, ''), 'NONE') AS coverage_issue,
+                    c.cssr,
+                    c.service_drop_all,
+                    c.traffic_gb,
+                    c.traffic_percent_hour,
+                    COALESCE(c.a1_rule_group, 'NORMAL') AS a1_rule_group,
+                    COALESCE(c.is_anomaly, FALSE) AS is_anomaly,
+                    COALESCE(c.geom, ST_SetSRID(ST_MakePoint(c.longitude, c.latitude), 4326)) AS cell_geom
+                FROM network_cells c
+            ),
+            neighbor_pairs AS (
+                SELECT
+                    a.id AS source_id,
+                    a.cell_name AS source_cell,
+                    a.node_name AS source_node,
+                    a.province AS source_province,
+                    a.province_code AS source_province_code,
+                    a.latitude AS source_lat,
+                    a.longitude AS source_lng,
+                    a.azimuth_deg AS source_azimuth_deg,
+                    a.beamwidth_deg AS source_beamwidth_deg,
+                    a.coverage_issue AS source_coverage_issue,
+                    a.a1_rule_group AS source_a1_rule_group,
+                    a.cssr AS source_cssr,
+                    a.service_drop_all AS source_service_drop_all,
+                    a.traffic_gb AS source_traffic_gb,
+                    a.traffic_percent_hour AS source_traffic_percent_hour,
+                    a.a4_flags AS source_a4_flags,
+                    b.id AS target_id,
+                    b.cell_name AS target_cell,
+                    b.node_name AS target_node,
+                    b.province AS target_province,
+                    b.province_code AS target_province_code,
+                    b.latitude AS target_lat,
+                    b.longitude AS target_lng,
+                    b.azimuth_deg AS target_azimuth_deg,
+                    b.beamwidth_deg AS target_beamwidth_deg,
+                    b.coverage_issue AS target_coverage_issue,
+                    b.a1_rule_group AS target_a1_rule_group,
+                    b.traffic_gb AS target_traffic_gb,
+                    b.traffic_percent_hour AS target_traffic_percent_hour,
+                    b.is_anomaly AS target_is_anomaly,
+                    ROUND(ST_Distance(a.cell_geom::geography, b.cell_geom::geography)::numeric, 1) AS distance_m,
+                    ROUND(DEGREES(ST_Azimuth(a.cell_geom::geography, b.cell_geom::geography))::numeric, 1) AS bearing_ab,
+                    ROUND(
+                        ABS(
+                            MOD(
+                                (MOD((a.azimuth_deg - DEGREES(ST_Azimuth(a.cell_geom::geography, b.cell_geom::geography)))::numeric, 360) + 540),
+                                360
+                            ) - 180
+                        ),
+                        1
+                    ) AS source_angle_diff,
+                    ROUND(
+                        ABS(
+                            MOD(
+                                (MOD((b.azimuth_deg - (DEGREES(ST_Azimuth(a.cell_geom::geography, b.cell_geom::geography)) + 180))::numeric, 360) + 540),
+                                360
+                            ) - 180
+                        ),
+                        1
+                    ) AS target_angle_diff,
+                    ROUND(
+                        ABS(
+                            MOD(
+                                (MOD((a.azimuth_deg - (b.azimuth_deg + 180))::numeric, 360) + 540),
+                                360
+                            ) - 180
+                        ),
+                        1
+                    ) AS opposing_azimuth_diff_deg,
+                    ST_AsGeoJSON(ST_MakeLine(a.cell_geom, b.cell_geom))::json AS geometry
+                FROM source_cells a
+                JOIN target_cells b
+                  ON UPPER(b.node_name) <> UPPER(a.node_name)
+                 AND ST_DWithin(a.cell_geom::geography, b.cell_geom::geography, $1)
+                 AND ST_Distance(a.cell_geom::geography, b.cell_geom::geography) > 0
+            )
+            SELECT *
+            FROM neighbor_pairs
+            WHERE source_angle_diff <= $2
+              AND target_angle_diff <= $2
+            ORDER BY distance_m ASC, source_cell ASC, target_cell ASC;
+        `;
+
+        let rawPairs = [];
+        let dataSource = 'PostgreSQL_PostGIS';
+
+        try {
+            const result = await db.query(query, values);
+            rawPairs = result.rows || [];
+        } catch (dbErr) {
+            // Cơ chế dự phòng Offline trên tập 33 Cell đồng bộ khi chưa bật Docker PostgreSQL/PostGIS
+            dataSource = 'Fallback_Seed_Dataset';
+            const sourceCells = FALLBACK_SECTOR_CELLS.filter((cell) => {
+                const isEligibleSource =
+                    String(cell.coverage_issue).toUpperCase() === 'CONGESTION' ||
+                    String(cell.a1_rule_group).toUpperCase() === 'A1_RULE_VH';
+                if (!isEligibleSource) return false;
+
+                if (appliedProvinceFilter !== 'ALL') {
+                    const upperProv = appliedProvinceFilter.toUpperCase();
+                    const matchesProv =
+                        String(cell.province_code).toUpperCase() === upperProv ||
+                        String(cell.cell_name).slice(-3).toUpperCase() === upperProv ||
+                        String(cell.province).toUpperCase().includes(upperProv);
+                    if (!matchesProv) return false;
+                }
+
+                if (
+                    appliedCellFilter !== '' &&
+                    String(cell.cell_name).toUpperCase() !== appliedCellFilter.toUpperCase()
+                ) {
+                    return false;
+                }
+
+                return true;
+            });
+
+            sourceCells.forEach((a) => {
+                FALLBACK_SECTOR_CELLS.forEach((b) => {
+                    if (String(b.node_name).toUpperCase() === String(a.node_name).toUpperCase()) {
+                        return;
+                    }
+                    const distanceM = calculateHaversineMeters(
+                        a.latitude,
+                        a.longitude,
+                        b.latitude,
+                        b.longitude
+                    );
+                    if (distanceM <= 0 || distanceM > radiusMeters) {
+                        return;
+                    }
+
+                    const bearingAb = calculateForwardBearingDeg(
+                        a.latitude,
+                        a.longitude,
+                        b.latitude,
+                        b.longitude
+                    );
+                    const sourceAngleDiff = calculateCircularAngleDiffDeg(a.azimuth_deg, bearingAb);
+                    const targetAngleDiff = calculateCircularAngleDiffDeg(
+                        b.azimuth_deg,
+                        (bearingAb + 180) % 360
+                    );
+
+                    if (sourceAngleDiff > maxAngleDiffDeg || targetAngleDiff > maxAngleDiffDeg) {
+                        return;
+                    }
+
+                    const opposingAzimuthDiffDeg = calculateCircularAngleDiffDeg(
+                        a.azimuth_deg,
+                        (b.azimuth_deg + 180) % 360
+                    );
+
+                    rawPairs.push({
+                        source_id: a.id,
+                        source_cell: a.cell_name,
+                        source_node: a.node_name,
+                        source_province: a.province,
+                        source_province_code: a.province_code,
+                        source_lat: a.latitude,
+                        source_lng: a.longitude,
+                        source_azimuth_deg: a.azimuth_deg,
+                        source_beamwidth_deg: a.beamwidth_deg,
+                        source_coverage_issue: a.coverage_issue,
+                        source_a1_rule_group: a.a1_rule_group,
+                        source_cssr: a.cssr,
+                        source_service_drop_all: a.service_drop_all,
+                        source_traffic_gb: a.traffic_gb,
+                        source_traffic_percent_hour: a.traffic_percent_hour,
+                        source_a4_flags: a.a4_flags,
+                        target_id: b.id,
+                        target_cell: b.cell_name,
+                        target_node: b.node_name,
+                        target_province: b.province,
+                        target_province_code: b.province_code,
+                        target_lat: b.latitude,
+                        target_lng: b.longitude,
+                        target_azimuth_deg: b.azimuth_deg,
+                        target_beamwidth_deg: b.beamwidth_deg,
+                        target_coverage_issue: b.coverage_issue,
+                        target_a1_rule_group: b.a1_rule_group,
+                        target_traffic_gb: b.traffic_gb,
+                        target_traffic_percent_hour: b.traffic_percent_hour,
+                        target_is_anomaly: b.is_anomaly,
+                        distance_m: Number(distanceM.toFixed(1)),
+                        bearing_ab: Number(bearingAb.toFixed(1)),
+                        source_angle_diff: Number(sourceAngleDiff.toFixed(1)),
+                        target_angle_diff: Number(targetAngleDiff.toFixed(1)),
+                        opposing_azimuth_diff_deg: Number(opposingAzimuthDiffDeg.toFixed(1)),
+                        geometry: {
+                            type: 'LineString',
+                            coordinates: [
+                                [Number(a.longitude), Number(a.latitude)],
+                                [Number(b.longitude), Number(b.latitude)]
+                            ]
+                        }
+                    });
+                });
+            });
+        }
+
+        const evaluatedFlows = rawPairs
+            .map((pair) => evaluateDominoFlowPair(pair, radiusMeters, maxAngleDiffDeg))
+            .filter((flow) => flow.impact_score >= minImpactScore)
+            .sort((a, b) => b.impact_score - a.impact_score || a.distance_m - b.distance_m)
+            .slice(0, safeLimit);
+
+        const features = evaluatedFlows.map((flow) => {
+            const { geometry, ...properties } = flow;
+            return {
+                type: 'Feature',
+                id: flow.id,
+                geometry,
+                properties
+            };
+        });
+
+        const uniqueSources = new Set(evaluatedFlows.map((f) => f.source_cell));
+        const uniqueTargets = new Set(evaluatedFlows.map((f) => f.target_cell));
+        const avgDeltaPct =
+            evaluatedFlows.length > 0
+                ? Number(
+                      (
+                          evaluatedFlows.reduce((sum, f) => sum + f.predicted_load_delta_pct, 0) /
+                          evaluatedFlows.length
+                      ).toFixed(1)
+                  )
+                : 0;
+
+        const summary = {
+            total_flows: evaluatedFlows.length,
+            high_impact_count: evaluatedFlows.filter((f) => f.impact_level === 'HIGH').length,
+            medium_impact_count: evaluatedFlows.filter((f) => f.impact_level === 'MEDIUM').length,
+            low_impact_count: evaluatedFlows.filter((f) => f.impact_level === 'LOW').length,
+            affected_source_cells: uniqueSources.size,
+            affected_target_cells: uniqueTargets.size,
+            max_impact_score: evaluatedFlows.length > 0 ? evaluatedFlows[0].impact_score : 0,
+            avg_predicted_load_delta_pct: avgDeltaPct
+        };
+
+        return res.status(200).json({
+            status: 'success',
+            message: `Phân tích hiệu ứng Domino thành công: phát hiện ${evaluatedFlows.length} luồng lan truyền nghẽn sóng trong bán kính ${radiusMeters} m`,
+            data_source: dataSource,
+            domino_params: {
+                algorithm: 'PostGIS ST_DWithin + ST_Azimuth Opposing Sector Alignment',
+                radius_meters: radiusMeters,
+                max_angle_diff_deg: maxAngleDiffDeg,
+                source_criteria: 'coverage_issue = CONGESTION OR a1_rule_group = A1_rule_vh'
+            },
+            filters: {
+                province: appliedProvinceFilter,
+                cell_name: appliedCellFilter,
+                min_impact: minImpactScore,
+                limit: safeLimit
+            },
+            summary,
+            total_features: features.length,
+            flows: evaluatedFlows,
+            data: {
+                type: 'FeatureCollection',
+                features
+            }
+        });
+    } catch (error) {
+        console.error('[SPATIAL ERROR getDominoFlow]:', error.message);
+        return res.status(500).json({
+            status: 'error',
+            message: 'Lỗi truy vấn không gian PostGIS khi phân tích hiệu ứng Domino lan truyền nghẽn sóng',
+            details: error.message
+        });
+    }
+};
+
 module.exports = {
     getStationsGeoJSON,
     getDegradedClustersGeoJSON,
     getVnptCellsGeoJSON,
     getNearbyCells,
     getSectorsGeoJSON,
+    getDominoFlow,
     buildSectorPolygonGeoJSON,
+    evaluateDominoFlowPair,
     evaluateCellA1Anomalies,
     decodeA4Flags
 };

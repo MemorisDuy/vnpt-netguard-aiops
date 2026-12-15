@@ -75,4 +75,19 @@ router.get('/nearby-cells', spatialController.getNearbyCells);
 router.get('/sectors', spatialController.getSectorsGeoJSON);
 router.get('/sectors-geojson', spatialController.getSectorsGeoJSON);
 
+/**
+ * ------------------------------------------------------------------------------
+ * 6. TUYẾN ĐƯỜNG (TÍNH NĂNG #1): CẢNH BÁO HIỆU ỨNG DOMINO LAN TRUYỀN NGHẼN SÓNG
+ * ------------------------------------------------------------------------------
+ * Endpoints:
+ * - GET /api/spatial/domino
+ * - GET /api/spatial/domino-flow
+ * Tham số query (tùy chọn): ?province=CTO&radius=3000&max_angle_diff=65&cell_name=...&min_impact=0
+ * Mô tả: Dùng PostGIS ST_DWithin + ST_Azimuth tìm các trạm/Cell hàng xóm có hướng quạt đối diện
+ *        quanh các Cell đang CONGESTION hoặc A1_rule_vh để tính impact_score (0..1),
+ *        predicted_load_delta_pct và GeoJSON LineString nguồn -> đích (có fallback 33 Cell).
+ */
+router.get('/domino', spatialController.getDominoFlow);
+router.get('/domino-flow', spatialController.getDominoFlow);
+
 module.exports = router;

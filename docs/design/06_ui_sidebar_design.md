@@ -154,3 +154,38 @@ Cho các biểu đồ xu hướng KPI 12 giờ (`LineChart` + đường ngưỡn
 
 ### 6.2. Bàn giao cho bước tiếp theo
 - Mở Pull Request từ nhánh `feature/truong-priority-diagnosis-ui` sang `main` để **Nguyễn Ngọc Duy** kiểm thử End-to-End ngày 12/12 và đồng bộ khi **Đỗ Ngọc Lân** bàn giao `getPriorityRanking()`, `getDiagnosis()` trong `services/api.js`.
+
+---
+
+## 7. Cập nhật Triển khai Thực tế Tuần 7 (Nhánh `feature/truong-ttb-chart-playbook`)
+
+### 7.1. Component Đồng hồ Time-to-Breach và Biểu đồ KPI 12 giờ (`TimeToBreachCard.jsx`)
+- **Tệp triển khai:** `frontend-webgis/src/components/TimeToBreachCard.jsx` và `TimeToBreachCard.css` (sử dụng thư viện `recharts`).
+- **Tích hợp API:** Khi người dùng chọn một Cell bất kỳ trên Sidebar hoặc Bản đồ, hệ thống gọi `getTimeToBreach(cellName)` (`GET /api/analytics/time-to-breach/:cellName`, tự động sử dụng dự phòng 12 giờ từ `services/api.js` khi tắt Backend).
+- **Đồng hồ và màu trạng thái (`severity`):**
+  - `CRITICAL` (Đỏ): `hours_to_breach <= 2` giờ hoặc đã chạm ngưỡng `0 giờ`.
+  - `WARNING` (Cam): `2 < hours_to_breach <= 6` giờ.
+  - `SAFE` (Xanh lá): `hours_to_breach` là `null` hoặc lớn hơn 6 giờ.
+- **Biểu đồ Recharts 12 giờ và Dự báo `T+1h`, `T+3h`:** Dùng `ResponsiveContainer`, `LineChart`, `ReferenceLine` và `Tooltip` vẽ chuỗi lịch sử 12 giờ (nét liền xanh dương), nhánh dự báo `T+1h`, `T+3h` (nét đứt đỏ) và đường ngưỡng cảnh báo ngang (`95%` với CSSR, `5%` với Service Drop), hỗ trợ chuyển nhanh giữa hai biểu đồ `CSSR` và `Service Drop`.
+
+### 7.2. Phác đồ Xử lý 4 Bước và Nút Chỉ đường Google Maps trên Panel Chẩn đoán (`#2a`)
+- Tích hợp trực tiếp các trường `playbook_steps`, `estimated_minutes`, `action_mode` và `google_maps_url` từ API `GET /api/diagnosis/:cellName` của Võ Anh Thao (có bộ dự phòng 4 bước và liên kết Google Maps theo tọa độ Cell khi chạy Offline).
+- Hiển thị đầy đủ Tỉnh/Thành (`Cần Thơ (CTO)`, `Bến Tre (BTE)`, `An Giang (AGG)`, `TP. Hồ Chí Minh (HCM)`), tọa độ trạm (`latitude, longitude`), thời gian xử lý dự kiến (`60 phút` / `90 phút` / `30 phút`), danh sách **4 bước xử lý đánh số 1-4** và nút **Mở Google Maps chỉ đường tới trạm** (mở tab mới tới `google_maps_url` với `rel="noopener noreferrer"`).
+
+### 7.3. Chuẩn hóa Giải thích Tiếng Việt Phổ thông trên Giao diện (Đợt 3)
+Nhằm giúp thành viên kiểm thử và giảng viên ngoài ngành viễn thông đọc hiểu trực quan mà vẫn giữ nguyên mã kỹ thuật VNPT NET, toàn bộ `TimeToBreachCard` và `Panel Chẩn đoán` áp dụng quy ước hiển thị song song:
+
+| Mã chuyên môn VNPT | Giải thích tiếng Việt phổ thông hiển thị kèm trên UI |
+|---|---|
+| `CSSR` | `(Tỷ lệ kết nối thành công, chuẩn >= 95%)` |
+| `Service Drop` | `(Tỷ lệ rớt mạng giữa chừng, chuẩn <= 5%)` |
+| `Time-to-Breach` | Câu kết luận cụ thể: `"Dự kiến còn ~X giờ nữa chỉ số ... sẽ vượt ngưỡng sự cố nếu không xử lý."` hoặc `"KPI đang ổn định, chưa có nguy cơ chạm ngưỡng."` |
+| `RRC` | `Lỗi sóng cục bộ tại 1 hướng ăng-ten` |
+| `S1` | `Nghi đứt truyền dẫn hoặc lỗi nguồn cả trạm` |
+| `E-RAB` | `Quá tải kết nối người dùng, có thể chỉnh cấu hình từ xa` |
+
+### 7.4. Kiểm thử Xác nhận Tuần 7 và Bàn giao
+- Không chỉnh sửa `MapContainer.jsx` hay bất kỳ tệp nào trong `components/Map/`.
+- Chạy `npm run lint` tại `frontend-webgis/`: 0 lỗi, 0 cảnh báo.
+- Chạy `npm run build` tại `frontend-webgis/`: thành công (`736 modules transformed`, `built in 1.41s`, 0 lỗi).
+- Bàn giao: Mở Pull Request từ nhánh `feature/truong-ttb-chart-playbook` về `main` để **Nguyễn Ngọc Duy** kiểm thử End-to-End ngày 19/12.

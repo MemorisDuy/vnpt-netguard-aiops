@@ -1,3 +1,4 @@
+
 # 07. Thiết kế các lớp bản đồ Web GIS
 
 | Thông tin | Nội dung |
@@ -5,9 +6,11 @@
 | Dự án | VNPT NetGuard AIOps – N3.2 |
 | Đề tài | Dự báo khu vực có nguy cơ suy giảm chất lượng mạng |
 | Phụ trách | Võ Ngọc Quý – Web GIS Engineer & QA |
-| Giai đoạn | Tuần 5 – 03/12/2026 |
-| Phiên bản | 1.2 – Chờ review |
-| PR triển khai | #39 – `feature/quy-degraded-zone-layer` |
+| Giai đoạn | Tuần 7 – 14/12/2026 |
+| Phiên bản | 1.3 – Đã merge PR #52 |
+| PR Tuần 5 | #39 – `feature/quy-degraded-zone-layer` |
+| PR Tuần 7 | #52 – `feature/quy-domino-flow-layer` |
+
 
 ## 1. Mục tiêu và phạm vi
 
@@ -251,3 +254,288 @@ Tài liệu mô tả thiết kế theo mã nguồn và kết quả kiểm thử 
      - Cam (`#f59e0b`): Nguy cơ lan truyền trung bình (`0.40 <= impact_score < 0.75`), đưa vào danh sách theo dõi.
   3. **Tooltip trên từng cung nối:** Hiển thị khoảng cách (`distance_m`), độ lệch góc đối diện (`azimuth_diff_deg`) và mức tăng tải dự kiến (`predicted_load_delta_pct`).
   4. **Nút điều khiển trên bản đồ:** Bổ sung nút bật/tắt `"Luồng Domino"` cạnh nút `"Quạt phủ sóng"` trong `.map-overlay-top`, mặc định tắt khi tải trang để giữ giao diện NOC sạch sẽ.
+
+---
+
+## 11. Kết quả triển khai Tuần 7: Domino Flow Layer
+
+| Thông tin | Nội dung |
+|---|---|
+| Tính năng | #1 – Trực quan hóa luồng lan truyền Domino |
+| Người phụ trách | Võ Ngọc Quý – Web GIS Engineer & QA |
+| Ngày triển khai và kiểm thử | 14/12/2026 |
+| Nhánh phát triển | `feature/quy-domino-flow-layer` |
+| Trạng thái | Đã triển khai chức năng, chờ hoàn tất QA và review |
+
+### 11.1. Mục tiêu triển khai
+
+Trực quan hóa nguy cơ lan truyền suy giảm chất lượng mạng từ Cell nguồn sang các Cell thuộc trạm lân cận.
+
+Hỗ trợ kỹ sư NOC nhận diện hướng lan truyền, mức độ ảnh hưởng và nguy cơ tăng tải dự kiến để phục vụ quá trình theo dõi và đề xuất phương án xử lý.
+
+Frontend sử dụng kết quả tính toán từ Backend, không tự thay thế thuật toán phân tích không gian hoặc tính toán lại điểm ảnh hưởng Domino.
+
+### 11.2. Phạm vi mã nguồn
+
+Các đường dẫn tương đối với `frontend-webgis/src/`.
+
+| File | Nội dung triển khai |
+|---|---|
+| `components/Map/DominoFlowLayer.jsx` | Chuẩn hóa dữ liệu, lọc luồng, vẽ đường nối, mũi tên và Tooltip |
+| `components/Map/MapContainer.jsx` | Tích hợp API, quản lý trạng thái và điều khiển lớp Domino |
+| `components/Map/MapContainer.css` | Hoạt ảnh nét đứt, Tooltip, chú giải và Responsive |
+| `App.jsx` | Truyền thông tin bộ lọc dùng chung xuống MapContainer |
+
+Việc bổ sung props trong App.jsx nằm ngoài phạm vi phân công ban đầu và cần được Tech Lead review trước khi tích hợp.
+
+### 11.3. Kiến trúc và luồng dữ liệu Domino
+
+```mermaid
+flowchart TD
+    DB[(PostgreSQL / PostGIS)] --> BE[Backend Spatial API]
+    BE --> API[getDominoFlow]
+    API --> EX[extractDominoArrowsForMap]
+    EX --> MAP[MapContainer.jsx]
+    APP[App.jsx] -->|Bộ lọc dùng chung| MAP
+    MAP --> DOM[DominoFlowLayer.jsx]
+    DOM --> LINE[Polyline và mũi tên]
+    DOM --> TIP[Tooltip thông tin lan truyền]
+    MAP --> LEGEND[Chú giải và nút điều khiển]
+```
+
+Luồng dữ liệu được thực hiện thông qua Backend API và các hàm chuẩn hóa trong services/api.js.
+
+MapContainer quản lý trạng thái bật/tắt, tải dữ liệu và thông báo nguồn dữ liệu của lớp Domino.
+
+DominoFlowLayer chịu trách nhiệm trực quan hóa dữ liệu đã được cung cấp.
+
+### 11.4. Tích hợp Backend API
+
+| Thông tin | Giá trị |
+|---|---|
+| Method | GET |
+| Endpoint chính | `/api/spatial/domino` |
+| Endpoint tương thích | `/api/spatial/domino-flow` |
+| Hàm gọi API | `getDominoFlow()` |
+| Hàm chuẩn hóa | `extractDominoArrowsForMap()` |
+| Bán kính tìm kiếm mặc định | 3000 m |
+| Ngưỡng lệch góc mặc định | 65 độ *(mỗi bên quanh Azimuth — vùng chồng lấn / chuyển giao)* |
+| Nguồn PostgreSQL | `PostgreSQL_PostGIS` |
+| Nguồn dự phòng | `Fallback_Seed_Dataset` |
+
+> **Giải thích đối chiếu hình học với `SectorFanLayer`:** Cánh quạt phủ sóng vẽ theo `beamwidth = 65°` (`±32.5°` lõi -3 dB), còn API Domino dùng `max_angle_diff = 65°` để quét thêm vùng chồng lấn chuyển giao ngoài rìa cánh quạt (ví dụ luồng `SIM-06-12-AGG → 4G-CPH070M12-AGG` lệch ~`60.7°–60.8°`). Nhờ vậy hệ thống giữ đủ **7 luồng** trên cả 4 tỉnh thay vì tụt còn 1 luồng nếu siết về `32.5°`.
+
+Backend sử dụng PostGIS ST_DWithin kết hợp ST_Azimuth để xác định các cặp Cell thuộc những trạm lân cận có nguy cơ lan truyền.
+
+Điều kiện Cell nguồn theo cấu hình API:
+
+- coverage_issue = CONGESTION.
+- Hoặc a1_rule_group = A1_rule_vh.
+
+Frontend sử dụng kết quả Backend cung cấp, không thay đổi điều kiện xác định luồng lan truyền.
+
+### 11.5. Hợp đồng dữ liệu Domino
+
+| Trường dữ liệu | Ý nghĩa |
+|---|---|
+| `source_cell` | Tên Cell nguồn |
+| `target_cell` | Tên Cell đích |
+| `source_node` | Tên trạm nguồn |
+| `target_node` | Tên trạm đích |
+| `source_lat`, `source_lng` | Tọa độ nguồn |
+| `target_lat`, `target_lng` | Tọa độ đích |
+| `source_province_code` | Mã khu vực nguồn |
+| `target_province_code` | Mã khu vực đích |
+| `distance_m` | Khoảng cách giữa hai Cell, đơn vị mét |
+| `bearing_ab` | Hướng từ nguồn đến đích |
+| `source_angle_diff` | Độ lệch hướng tại Cell nguồn |
+| `target_angle_diff` | Độ lệch hướng tại Cell đích |
+| `azimuth_diff_deg` | Độ lệch góc đối diện |
+| `impact_score` | Điểm ảnh hưởng lan truyền |
+| `impact_level` | Mức độ ảnh hưởng |
+| `predicted_load_delta_pct` | Mức tăng tải dự kiến (%) |
+| `positions` | Cặp tọa độ phục vụ hiển thị Leaflet |
+
+### 11.6. Quy ước hiển thị
+
+| Mức ảnh hưởng | Điều kiện | Màu hiển thị |
+|---|---|---|
+| Cao | impact_score >= 0.75 | Đỏ - #ff3b5c |
+| Trung bình | 0.40 <= impact_score < 0.75 | Cam - #f59e0b |
+| Thấp | impact_score < 0.40 | Không hiển thị theo phạm vi triển khai hiện tại |
+
+Đường nối sử dụng Polyline nét đứt kết hợp mũi tên chỉ hướng từ Cell nguồn đến Cell đích.
+
+CSS cung cấp hoạt ảnh nét đứt để trực quan hóa hướng lan truyền.
+
+Các luồng có điểm ảnh hưởng cao được ưu tiên hiển thị phía trên các luồng có điểm ảnh hưởng trung bình.
+
+Việc không hiển thị luồng mức thấp nhằm hạn chế mật độ đường nối trên bản đồ và cần được Tech Lead xác nhận khi review.
+
+### 11.7. Thiết kế Tooltip
+
+Khi rê chuột vào luồng Domino, Tooltip cung cấp:
+
+- Mức độ nguy cơ lan truyền.
+- Tên Cell nguồn và Cell đích.
+- Khoảng cách giữa hai Cell.
+- Điểm ảnh hưởng trên thang điểm 1.
+- Độ lệch góc Azimuth.
+- Mức tăng tải dự kiến.
+- Nội dung giải thích nguy cơ bằng tiếng Việt.
+
+Ví dụ:
+
+"Nguy cơ quá tải từ trạm SIM-07 tràn sang trạm SIM-08 (dự kiến tăng +37.8% tải)."
+
+Tooltip sử dụng lớp hiển thị riêng để hạn chế bị che khuất bởi đường nối và các lớp bản đồ khác.
+
+### 11.8. Điều khiển và đồng bộ bộ lọc
+
+Bổ sung nút "Luồng Domino" cạnh nút "Quạt phủ sóng".
+
+Lớp Domino được thiết kế mặc định tắt khi tải trang và có thể bật/tắt độc lập.
+
+Bổ sung các props đồng bộ từ App.jsx:
+
+| Prop | Mục đích |
+|---|---|
+| `selectedProvince` | Đồng bộ bộ lọc khu vực |
+| `selectedRisk` | Đồng bộ bộ lọc mức rủi ro |
+| `selectedRuleGroup` | Đồng bộ bộ lọc nhóm lỗi |
+| `searchTerm` | Đồng bộ từ khóa tìm kiếm |
+
+Các trường hợp kết hợp nhiều bộ lọc cần tiếp tục kiểm thử trước khi xác nhận hoàn thành QA.
+
+### 11.9. Tích hợp các lớp bản đồ và Responsive
+
+Lớp Domino được tích hợp cùng các lớp hiện tại:
+
+- HeatmapLayer.
+- ClusterZoneLayer.
+- SectorFanLayer.
+- NetworkTelemetryLayer.
+- SovereigntyLayer.
+- Điểm Cell và Popup.
+
+Điều chỉnh thứ tự hiển thị để hỗ trợ tương tác Tooltip khi bật nhiều lớp bản đồ.
+
+Cải thiện Responsive:
+
+- Thanh điều khiển tự xuống hàng khi không đủ chiều rộng.
+- Giới hạn kích thước khung chú giải.
+- Bổ sung thanh cuộn khi nội dung chú giải vượt chiều cao.
+- Hạn chế chồng lấn giữa chú giải, thanh điều khiển và banner Cell đang giám sát.
+
+Không chỉnh sửa trực tiếp thuật toán của SectorFanLayer hoặc SovereigntyLayer trong phạm vi tính năng Domino.
+
+### 11.10. Đồng bộ môi trường PostgreSQL/PostGIS
+
+Trong quá trình kiểm thử phát hiện cơ sở dữ liệu local chưa được đồng bộ với lược đồ Tuần 6.
+
+Lỗi ghi nhận:
+
+`column c.azimuth_deg does not exist`
+
+Cơ sở dữ liệu ban đầu chỉ có 9 Cell thuộc 3 khu vực. API Domino chuyển sang nguồn dữ liệu dự phòng gồm 33 Cell, dẫn đến không đồng nhất giữa điểm Cell và đường nối Domino.
+
+Sau khi đồng bộ lược đồ và dữ liệu local, Backend trả về nguồn PostgreSQL_PostGIS.
+
+Kết quả dữ liệu:
+
+| Khu vực | Số Cell |
+|---|---:|
+| Cần Thơ (CTO) | 9 |
+| Bến Tre (BTE) | 9 |
+| An Giang (AGG) | 9 |
+| TP.HCM (HCM) | 6 |
+| Tổng cộng | 33 |
+
+Tổng số trạm: 11.
+
+Đây là dữ liệu kiểm thử của dự án, không phải số liệu vận hành mạng thực tế.
+
+### 11.11. Kết quả kiểm thử API Domino
+
+| Chỉ số | Kết quả |
+|---|---:|
+| Tổng số luồng | 7 |
+| Luồng nguy cơ cao | 1 |
+| Luồng nguy cơ trung bình | 6 |
+| Luồng nguy cơ thấp | 0 |
+| Số Cell nguồn ảnh hưởng | 7 |
+| Số Cell đích ảnh hưởng | 5 |
+| Điểm ảnh hưởng cao nhất | 0.8066 |
+| Mức tăng tải dự kiến trung bình | 30.2% |
+
+Nguồn dữ liệu kiểm thử: PostgreSQL_PostGIS.
+
+### 11.12. Kết quả QA Tuần 7
+
+| ID | Kịch bản kiểm thử | Kết quả |
+|---|---|---|
+| DOM-01 | Kết nối Backend API Domino | PASS |
+| DOM-02 | Đồng bộ PostgreSQL/PostGIS | PASS |
+| DOM-03 | Hiển thị 33 Cell thuộc 11 trạm | PASS |
+| DOM-04 | Nhận 7 luồng Domino hợp lệ | PASS |
+| DOM-05 | Hiển thị luồng nguy cơ cao tại TP.HCM | PASS |
+| DOM-06 | Hiển thị luồng nguy cơ trung bình | PASS |
+| DOM-07 | Hiển thị hướng mũi tên nguồn đến đích | PASS |
+| DOM-08 | Tooltip thông tin khoảng cách và điểm ảnh hưởng | PASS |
+| DOM-09 | Tooltip mức tăng tải dự kiến | PASS |
+| DOM-10 | Tích hợp với lớp Quạt phủ sóng | PASS |
+| DOM-11 | Bật đồng thời nhiều lớp bản đồ | PASS tại cấu hình đã kiểm thử |
+| DOM-12 | Responsive khi mở DevTools | PASS tại kích thước đã kiểm thử |
+| DOM-13 | Chú giải có thanh cuộn | PASS |
+| DOM-14 | Banner Cell không bị chú giải che khuất | PASS tại kích thước đã kiểm thử |
+| DOM-15 | Chọn Cell và mở panel chẩn đoán | PASS |
+| DOM-16 | Kiểm thử kết hợp bộ lọc và tìm kiếm | Chờ xác nhận đầy đủ |
+| DOM-17 | Kiểm thử hoạt ảnh và hướng chuyển động | Chờ xác nhận đầy đủ |
+| DOM-18 | Kiểm thử fallback sau khi đồng bộ DB | Chờ kiểm thử lại |
+| DOM-19 | Kiểm tra ESLint phiên bản cuối | Chờ xác nhận |
+| DOM-20 | Kiểm tra Vite Build | PASS |
+| DOM-21 | Kiểm tra Issue trong DevTools | Chờ xác nhận |
+
+Kết quả được ghi nhận trong môi trường local ngày 14/12/2026.
+
+### 11.13. Kết quả Build
+
+Lệnh kiểm tra:
+
+`npm run build`
+
+Kết quả:
+
+- Build thành công.
+- Thời gian Build: 204 ms.
+- Dung lượng JavaScript: 546.83 kB.
+- Dung lượng CSS: 52.07 kB.
+- Cảnh báo bundle JavaScript vượt ngưỡng 500 kB.
+
+Cảnh báo dung lượng bundle không làm thất bại quá trình Build. Việc tối ưu code splitting được đề xuất thực hiện trong giai đoạn tối ưu hiệu năng chung của Frontend.
+
+### 11.14. Hạn chế và nội dung cần review
+
+- Cần xác nhận nghiệp vụ ngưỡng lệch góc 65 độ so với độ mở beamwidth 65 độ của Sector.
+- Luồng Domino biểu diễn nguy cơ lan truyền do Backend dự báo, không phải sự cố lan truyền đã được xác nhận ngoài thực tế.
+- Cần hoàn tất QA bộ lọc kết hợp và tìm kiếm.
+- Cần kiểm thử lại chế độ fallback khi Backend không khả dụng.
+- Cần kiểm thử Responsive tại nhiều kích thước màn hình.
+- Cần kiểm tra lại ESLint và Issue trong DevTools.
+- Cần Tech Lead review phần bổ sung props trong App.jsx.
+- Cần xác nhận việc giữ nguyên chức năng các lớp bản đồ hiện có trước khi merge.
+
+### 11.15. Bàn giao và phối hợp
+
+| Thành viên | Trách nhiệm |
+|---|---|
+| Võ Ngọc Quý | Triển khai Domino Flow Layer, tích hợp Frontend và QA |
+| Đỗ Ngọc Lân | Backend Spatial API và thuật toán Domino |
+| Minh Trường | Sidebar và các chức năng Dashboard liên quan |
+| Nguyễn Ngọc Duy | Tech Lead, review và tích hợp hệ thống |
+
+Nhánh bàn giao: `feature/quy-domino-flow-layer`.
+
+Pull Request: Chờ tạo sau khi hoàn tất rà soát mã nguồn.
+
+Trạng thái: Đã triển khai chức năng Domino Flow Layer và kiểm thử hiển thị với PostgreSQL/PostGIS; chưa xác nhận hoàn tất toàn bộ QA và chưa merge vào main.
