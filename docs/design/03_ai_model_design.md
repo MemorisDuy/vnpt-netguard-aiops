@@ -234,3 +234,21 @@ Các thay đổi chính:
 - Chuẩn hóa cấu trúc phản hồi thông qua `TimeToBreachOutput`.
 
 Response schema v2 phục vụ tích hợp giữa `ai-service` và Backend Gateway trong giai đoạn tiếp theo.
+
+
+---
+
+## 7. Mở rộng AI Engine Gộp Tuần 8-9 (SON #9, XAI #2b và What-If #3)
+
+### 7.1. Đề xuất san tải SON Before vs After (`POST /predict/son-rebalance`)
+- Module: `ai-service/son_optimizer.py` (`recommend_son_rebalance`).
+- Lọc các Cell hàng xóm rảnh tải (`traffic_percent_hour < 75%` và `cssr >= 95%`), chấm điểm ưu tiên theo độ rảnh tải, chất lượng CSSR và khoảng cách.
+- Tính tỷ lệ dịch chuyển `offload_pct` trong khoảng `10% - 30%` sao cho tải sau san tải của Cell đích không vượt quá `75%`, đồng thời trả về cặp chỉ số `before` và `after` (`source_load_pct`, `target_load_pct`, `source_cssr`, `source_drop`).
+
+### 7.2. Giải thích quyết định AI - XAI (`POST /predict/xai-explain`)
+- Module: `ai-service/xai_explainer.py` (`explain_cell_risk`).
+- Chuẩn hóa mức đóng góp của 4 nhóm đặc trưng (`cssr`, `service_drop_all`, `traffic_percent_hour`, `a4_rule_signals`) sao cho tổng `|impact_pct| = 100%`, kèm hướng tác động (`risk_up` hoặc `risk_down`) và câu tóm tắt tiếng Việt.
+
+### 7.3. Giả lập đột biến lưu lượng Lễ Tết (`POST /predict/what-if`)
+- Module: `ai-service/what_if_simulator.py` (`simulate_what_if_surge`).
+- Nhận hệ số nhân lưu lượng `multiplier` (`1.5`, `3.0`, `5.0`) và mã tỉnh (`ALL`, `CTO`, `BTE`, `AGG`, `HCM`), tính `load_after_pct`, `cssr_after`, phân mức rủi ro `HIGH / MEDIUM / LOW` và thống kê số Cell suy giảm mới (`newly_degraded_count`).
