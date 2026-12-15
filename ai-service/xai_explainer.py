@@ -1,9 +1,15 @@
-"""Explainable AI (XAI) feature-contribution calculator for LTE cell risk."""
+# ==============================================================================
+# MODULE: GIẢI THÍCH QUYẾT ĐỊNH AI - EXPLAINABLE AI (#2b - GỢP TUẦN 8-9)
+# Đề tài N3.2: Hệ thống dự báo khu vực có nguy cơ suy giảm chất lượng mạng
+# Phụ trách: Lương Tâm Như (AI / ML Engineer)
+# ==============================================================================
+"""Tính tỷ trọng % đóng góp từng KPI vào điểm rủi ro AI của một Cell LTE."""
 
 from __future__ import annotations
 
 
 def _to_float(value: object, default: float = 0.0) -> float:
+    """Chuyển đổi giá trị đầu vào sang float an toàn, tránh lỗi NaN/None."""
     try:
         num = float(value)
         return num if num == num else default
@@ -12,7 +18,7 @@ def _to_float(value: object, default: float = 0.0) -> float:
 
 
 def explain_cell_risk(cell: dict) -> dict:
-    """Compute normalized % KPI contributions explaining a cell's AI risk score."""
+    """Tính % đóng góp chuẩn hóa (tổng = 100%) giải thích nguyên nhân rủi ro AI."""
     cell_name = str(cell.get("cell_name") or "UNKNOWN").strip()
     cssr = max(0.0, min(100.0, _to_float(cell.get("cssr"), 98.0)))
     drop = max(0.0, min(100.0, _to_float(cell.get("service_drop_all"), 1.0)))
@@ -21,7 +27,7 @@ def explain_cell_risk(cell: dict) -> dict:
     a4_flags = cell.get("a4_flags") or []
     a4_count = len(a4_flags) if isinstance(a4_flags, list) else (1 if str(a4_flags).strip() else 0)
 
-    # Raw positive magnitudes + direction (risk_up vs risk_down).
+    # Tính độ lớn tác động thô và hướng ảnh hưởng (kéo rủi ro tăng hoặc giảm)
     cssr_gap = max(0.0, 98.5 - cssr)
     cssr_mag = max(1.0, cssr_gap * 5.0 if cssr < 97.0 else (cssr - 96.0) * 1.8)
     cssr_dir = "risk_up" if cssr < 97.0 else "risk_down"
@@ -57,7 +63,7 @@ def explain_cell_risk(cell: dict) -> dict:
             }
         )
 
-    # Ensure exact sum of impact_pct equals 100.0.
+    # Cân chỉnh phần làm tròn lên yếu tố lớn nhất để tổng |impact_pct| luôn bằng 100.0%
     diff = round(100.0 - sum(c["impact_pct"] for c in contributions), 1)
     if diff != 0.0 and contributions:
         max_idx = max(range(len(contributions)), key=lambda i: contributions[i]["impact_pct"])

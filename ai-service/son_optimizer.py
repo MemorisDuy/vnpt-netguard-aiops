@@ -1,9 +1,15 @@
-"""AI SON load-rebalancing optimizer for congested LTE cells."""
+# ==============================================================================
+# MODULE: ĐỀ XUẤT SAN TẢI SON BEFORE VS AFTER (#9 - GỢP TUẦN 8-9)
+# Đề tài N3.2: Hệ thống dự báo khu vực có nguy cơ suy giảm chất lượng mạng
+# Phụ trách: Lương Tâm Như (AI / ML Engineer)
+# ==============================================================================
+"""Bộ tối ưu san tải SON cho các Cell LTE đang bị nghẽn lưu lượng."""
 
 from __future__ import annotations
 
 
 def _to_float(value: object, default: float = 0.0) -> float:
+    """Chuyển đổi giá trị đầu vào sang float an toàn, tránh lỗi NaN/None."""
     try:
         num = float(value)
         return num if num == num else default
@@ -15,13 +21,14 @@ def recommend_son_rebalance(
     source_cell: dict,
     candidates: list[dict] | None = None,
 ) -> dict:
-    """Select the best idle neighbor cell and compute Before vs After KPIs."""
+    """Chọn Cell hàng xóm rảnh tải tối ưu nhất và tính KPI Before vs After."""
     src_name = str(source_cell.get("cell_name") or "").strip()
     src_cssr = _to_float(source_cell.get("cssr"), 95.0)
     src_drop = _to_float(source_cell.get("service_drop_all"), 3.0)
     src_traffic_gb = max(0.1, _to_float(source_cell.get("traffic_gb"), 12.0))
     src_load = max(0.0, _to_float(source_cell.get("traffic_percent_hour"), 85.0))
 
+    # Lọc các Cell hàng xóm đạt ngưỡng rảnh tải (< 75%) và CSSR ổn định (>= 95%)
     valid_candidates = []
     for cand in candidates or []:
         cand_name = str(cand.get("cell_name") or "").strip()
@@ -61,7 +68,7 @@ def recommend_son_rebalance(
     tgt_traffic_gb = max(0.5, _to_float(best.get("traffic_gb"), 8.0))
     tgt_dist = _to_float(best.get("distance_m"), 1200.0)
 
-    # Offload 10%..30% of source traffic while keeping target cell <= 75% load.
+    # Tính tỷ lệ san tải (10%-30%) sao cho Cell đích sau khi nhận tải không vượt 75%
     max_safe_target_gain_gb = max(0.5, tgt_traffic_gb * max(0.05, (75.0 - tgt_load) / max(1.0, tgt_load)))
     max_safe_offload_pct = (max_safe_target_gain_gb / src_traffic_gb) * 100.0
     desired_offload_pct = min(30.0, max(10.0, (src_load - 65.0) * 0.6))

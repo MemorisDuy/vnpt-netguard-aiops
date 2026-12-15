@@ -1,4 +1,9 @@
-"""What-If holiday traffic surge simulator (x1.5, x3, x5) for LTE cells."""
+# ==============================================================================
+# MODULE: GIẢ LẬP ĐỘT BIẾN LƯU LƯỢNG LỄ TẾT / SỰ KIỆN (#3 - GỢP TUẦN 8-9)
+# Đề tài N3.2: Hệ thống dự báo khu vực có nguy cơ suy giảm chất lượng mạng
+# Phụ trách: Lương Tâm Như (AI / ML Engineer)
+# ==============================================================================
+"""Mô phỏng tác động khi lưu lượng tăng đột biến (x1.5, x3, x5) trên các Cell LTE."""
 
 from __future__ import annotations
 
@@ -34,7 +39,7 @@ def simulate_what_if_surge(
     province: str = "ALL",
     cells: list[dict] | None = None,
 ) -> dict:
-    """Simulate KPI degradation across cells under a traffic surge multiplier."""
+    """Giả lập mức suy giảm CSSR và số Cell quá tải mới theo hệ số nhân lưu lượng."""
     mult = max(1.0, min(10.0, _to_float(multiplier, 1.5)))
     prov = str(province or "ALL").strip().upper()
     source_cells = cells if cells is not None else _load_default_cells(prov)

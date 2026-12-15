@@ -1,4 +1,8 @@
-"""Unit and API tests for Week 8-9 AI engines: SON (#9), XAI (#2b), What-If (#3)."""
+# ==============================================================================
+# KIỂM THỬ TỰ ĐỘNG CHO 3 MODULE AI GỢP TUẦN 8-9 (SON #9, XAI #2b, WHAT-IF #3)
+# Phụ trách: Lương Tâm Như (AI / ML Engineer)
+# ==============================================================================
+"""Unit & API test cho 3 tính năng AI nâng cao Gộp Tuần 8-9."""
 
 import sys
 from pathlib import Path

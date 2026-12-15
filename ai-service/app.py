@@ -577,6 +577,7 @@ def predict_time_to_breach(
 
 # ==============================================================================
 # 13. API GỢP TUẦN 8-9: SON SAN TẢI (#9), XAI (#2b) & WHAT-IF LỄ TẾT (#3)
+# Phụ trách: Lương Tâm Như (AI / ML Engineer)
 # ==============================================================================
 
 class SonSourceCellInput(BaseModel):
