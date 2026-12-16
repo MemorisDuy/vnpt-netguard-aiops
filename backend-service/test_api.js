@@ -808,6 +808,117 @@ async function runTests() {
         );
 
         // ======================================================================
+        // KIỂM THỬ MODULE SON SAN TẢI BEFORE VS AFTER (TÍNH NĂNG #9 - TUẦN 8)
+        // Phụ trách: Đỗ Ngọc Lân (Full-stack API Không gian - PostGIS)
+        // ======================================================================
+
+        // Test #9.1: Lập phương án SON cho Cell nghẽn TP.HCM (SIM-08-12-HCM -> SIM-07-13-HCM)
+        const resSonHcm = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/son-plan/SIM-08-12-HCM',
+            method: 'GET'
+        });
+        const sonHcmData = resSonHcm.body?.data || {};
+        assert(
+            resSonHcm.statusCode === 200 &&
+            resSonHcm.body.status === 'success' &&
+            sonHcmData.recommended_target_cell === 'SIM-07-13-HCM' &&
+            sonHcmData.offload_pct >= 10 &&
+            sonHcmData.offload_pct <= 30 &&
+            sonHcmData.before &&
+            sonHcmData.after &&
+            sonHcmData.after.source_load_pct < sonHcmData.before.source_load_pct &&
+            sonHcmData.after.source_cssr > sonHcmData.before.source_cssr &&
+            sonHcmData.after.target_load_pct <= 75 &&
+            Array.isArray(sonHcmData.positions) &&
+            sonHcmData.positions.length === 2 &&
+            Array.isArray(resSonHcm.body.positions) &&
+            resSonHcm.body.positions.length === 2 &&
+            sonHcmData.geojson?.features?.length === 1,
+            'GET /api/spatial/son-plan/SIM-08-12-HCM de xuat dung SIM-07-13-HCM kem Before vs After va positions hop le'
+        );
+
+        // Test #9.2: Lập phương án SON cho cặp Cần Thơ (SIM-02-12-CTO -> SIM-01-13-SMA, tải < 50%, <= 3000m)
+        const resSonCto = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/son-plan/SIM-02-12-CTO?radius=3000&max_load=50',
+            method: 'GET'
+        });
+        const sonCtoData = resSonCto.body?.data || {};
+        assert(
+            resSonCto.statusCode === 200 &&
+            resSonCto.body.status === 'success' &&
+            sonCtoData.recommended_target_cell === 'SIM-01-13-SMA' &&
+            sonCtoData.target_cell?.traffic_percent_hour < 50 &&
+            sonCtoData.distance_m <= 3000 &&
+            sonCtoData.positions?.length === 2,
+            'GET /api/spatial/son-plan/SIM-02-12-CTO tim dung hang xom ranh tai SIM-01-13-SMA (< 50%, <= 3000m)'
+        );
+
+        // Test #9.3: Cell cách xa trạm khác (> 3000m) trả về không có hàng xóm phù hợp nhưng vẫn an toàn (HTTP 200)
+        const resSonIsolated = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/son-plan/4G-CRA032M11-CTO?radius=3000',
+            method: 'GET'
+        });
+        const sonIsoData = resSonIsolated.body?.data || {};
+        assert(
+            resSonIsolated.statusCode === 200 &&
+            resSonIsolated.body.status === 'success' &&
+            sonIsoData.recommended_target_cell === null &&
+            sonIsoData.offload_pct === 0 &&
+            Array.isArray(sonIsoData.positions) &&
+            sonIsoData.positions.length === 0 &&
+            sonIsoData.before?.source_load_pct === sonIsoData.after?.source_load_pct,
+            'GET /api/spatial/son-plan/:cellName xu ly an toan khi khong co hang xom ranh tai trong 3000m'
+        );
+
+        // Test #9.4: Bắt lỗi HTTP 404 khi Cell không tồn tại
+        const resSonNotFound = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/son-plan/UNKNOWN-CELL-999',
+            method: 'GET'
+        });
+        assert(
+            resSonNotFound.statusCode === 404 &&
+            resSonNotFound.body.status === 'error',
+            'GET /api/spatial/son-plan/:cellName tra loi 404 khi khong tim thay Cell'
+        );
+
+        // Test #9.5: Bắt lỗi HTTP 400 khi cellName, radius hoặc max_load không hợp lệ
+        const resSonBadName = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/son-plan/ab',
+            method: 'GET'
+        });
+        const resSonBadRadius = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/son-plan/SIM-08-12-HCM?radius=-100',
+            method: 'GET'
+        });
+        const resSonBadLoad = await sendRequest({
+            hostname: 'localhost',
+            port: TEST_PORT,
+            path: '/api/spatial/son-plan/SIM-08-12-HCM?max_load=150',
+            method: 'GET'
+        });
+        assert(
+            resSonBadName.statusCode === 400 &&
+            resSonBadName.body.status === 'error' &&
+            resSonBadRadius.statusCode === 400 &&
+            resSonBadRadius.body.status === 'error' &&
+            resSonBadLoad.statusCode === 400 &&
+            resSonBadLoad.body.status === 'error',
+            'GET /api/spatial/son-plan/:cellName bat loi 400 khi cellName, radius hoac max_load khong hop le'
+        );
+
+        // ======================================================================
         // KIỂM THỬ MODULE TIME-TO-BREACH T+1H, T+3H (TÍNH NĂNG #7 - TUẦN 7)
         // Phụ trách: Nguyễn Ngọc Duy (Tech Lead & Backend Gateway)
         // ======================================================================

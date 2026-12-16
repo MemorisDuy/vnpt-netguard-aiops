@@ -90,4 +90,19 @@ router.get('/sectors-geojson', spatialController.getSectorsGeoJSON);
 router.get('/domino', spatialController.getDominoFlow);
 router.get('/domino-flow', spatialController.getDominoFlow);
 
+/**
+ * ------------------------------------------------------------------------------
+ * 7. TUYẾN ĐƯỜNG (TÍNH NĂNG #9): PHƯƠNG ÁN SAN TẢI SON BEFORE VS AFTER
+ * ------------------------------------------------------------------------------
+ * Endpoints:
+ * - GET /api/spatial/son-plan/:cellName
+ * - GET /api/spatial/son-rebalance/:cellName
+ * Tham số query (tùy chọn): ?radius=3000&max_load=50&limit=10
+ * Mô tả: Dùng PostGIS ST_DWithin tìm hàng xóm rảnh tải (< 50%, trong 3000 m),
+ *        gọi AI Service POST /predict/son-rebalance (có fallback Node.js) trả về
+ *        chỉ số Before vs After, thông số vô tuyến và tọa độ positions nguồn -> đích.
+ */
+router.get('/son-plan/:cellName', spatialController.getSonPlan);
+router.get('/son-rebalance/:cellName', spatialController.getSonPlan);
+
 module.exports = router;

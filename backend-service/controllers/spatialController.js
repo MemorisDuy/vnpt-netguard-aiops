@@ -25,6 +25,25 @@ const SECTOR_ARC_STEPS = 12;
 const DEFAULT_DOMINO_RADIUS_METERS = 3000;
 const DEFAULT_DOMINO_MAX_ANGLE_DIFF_DEG = 65;
 
+// Tham số mặc định cho đề xuất san tải SON sang trạm hàng xóm rảnh tải (Tính năng #9 - Tuần 8)
+const DEFAULT_SON_RADIUS_METERS = 3000;
+const DEFAULT_SON_MAX_NEIGHBOR_LOAD_PCT = 50;
+
+// Dữ liệu bổ sung kịch bản SON giữa kỳ (đồng bộ ai-service/data/vnpt_cell_snapshot_cqi_v2.csv - 4 cặp tỉnh)
+// Chỉ áp dụng trong chế độ dự phòng Offline của SON, giữ nguyên FALLBACK_SECTOR_CELLS cho Sector/Domino
+const SON_MIDTERM_CELL_OVERRIDES = {
+    'SIM-01-13-SMA': { traffic_percent_hour: 16.72, cssr: 99.4, service_drop_all: 0.4, traffic_gb: 3.6, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-02-13-CTO': { traffic_percent_hour: 34.0, cssr: 99.6, service_drop_all: 0.3, traffic_gb: 3.8, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-03-13-SMB': { traffic_percent_hour: 16.96, cssr: 99.5, service_drop_all: 0.4, traffic_gb: 3.2, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-04-12-BTE': { traffic_percent_hour: 142.86, cssr: 95.18, service_drop_all: 2.6, traffic_gb: 11.2, is_anomaly: true, a1_rule_group: 'A1_rule_kt', coverage_issue: 'CONGESTION' },
+    'SIM-04-13-BTE': { traffic_percent_hour: 29.5, cssr: 99.7, service_drop_all: 0.2, traffic_gb: 2.9, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-05-13-AGG': { traffic_percent_hour: 17.45, cssr: 99.4, service_drop_all: 0.4, traffic_gb: 2.7, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-06-13-AGG': { traffic_percent_hour: 31.0, cssr: 99.6, service_drop_all: 0.3, traffic_gb: 3.0, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-07-13-HCM': { traffic_percent_hour: 18.03, cssr: 99.5, service_drop_all: 0.4, traffic_gb: 6.8, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-08-12-HCM': { traffic_percent_hour: 142.84, cssr: 94.8, service_drop_all: 3.2, traffic_gb: 12.5, is_anomaly: true, a1_rule_group: 'A1_rule_kt', coverage_issue: 'CONGESTION' },
+    'SIM-08-13-HCM': { traffic_percent_hour: 32.0, cssr: 99.7, service_drop_all: 0.3, traffic_gb: 5.9, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' }
+};
+
 // Bảng ánh xạ mức độ lan truyền Domino theo impact_score (0..1) đồng bộ thiết kế Web GIS
 const DOMINO_IMPACT_METADATA = {
     HIGH: { label_vn: 'Nguy cơ lan truyền cao', color: '#ff3b5c' },
@@ -2581,6 +2600,566 @@ const getDominoFlow = async (req, res) => {
     }
 };
 
+/**
+ * Hàm dự phòng tối ưu san tải SON trên Node.js (khớp thuật toán ai-service/son_optimizer.py)
+ * Dùng khi dịch vụ AI FastAPI (:8000) ngoại tuyến hoặc quá thời gian chờ 3 giây.
+ */
+const computeSonRebalanceFallback = (sourceCell, candidates = []) => {
+    const srcName = String(sourceCell.cell_name || '').trim();
+    const srcCssr = Math.max(0, Math.min(100, parseSafeNumber(sourceCell.cssr, 95.0)));
+    const srcDrop = Math.max(0, Math.min(100, parseSafeNumber(sourceCell.service_drop_all, 3.0)));
+    const srcTrafficGb = Math.max(0.1, parseSafeNumber(sourceCell.traffic_gb, 12.0));
+    const srcLoad = Math.max(0, Math.min(300, parseSafeNumber(sourceCell.traffic_percent_hour, 85.0)));
+
+    const scoredCandidates = [];
+    (candidates || []).forEach((cand) => {
+        const candName = String(cand.cell_name || '').trim();
+        if (!candName || candName.toUpperCase() === srcName.toUpperCase()) return;
+        const candLoad = Math.max(0, Math.min(300, parseSafeNumber(cand.traffic_percent_hour, 100.0)));
+        const candCssr = Math.max(0, Math.min(100, parseSafeNumber(cand.cssr, 98.0)));
+        const candDist = Math.max(1.0, parseSafeNumber(cand.distance_m, 1500.0));
+        if (candLoad >= 75.0 || candCssr < 95.0) return;
+        const score = (100.0 - candLoad) * 0.6 + candCssr * 0.25 - (candDist / 3000.0) * 15.0;
+        scoredCandidates.push({ score, cand });
+    });
+
+    if (scoredCandidates.length === 0) {
+        const beforeState = {
+            source_load_pct: Number(srcLoad.toFixed(2)),
+            target_load_pct: 0.0,
+            source_cssr: Number(srcCssr.toFixed(2)),
+            source_drop: Number(srcDrop.toFixed(2))
+        };
+        return {
+            recommended_target_cell: null,
+            offload_pct: 0.0,
+            transfer_gb: 0.0,
+            reason_vn:
+                'Không tìm thấy Cell hàng xóm rảnh tải phù hợp trong bán kính quét (yêu cầu tải < 50% và CSSR >= 95%).',
+            before: beforeState,
+            after: { ...beforeState }
+        };
+    }
+
+    scoredCandidates.sort((a, b) => b.score - a.score);
+    const best = scoredCandidates[0].cand;
+    const tgtName = String(best.cell_name).trim();
+    const tgtLoad = Math.max(0, Math.min(300, parseSafeNumber(best.traffic_percent_hour, 30.0)));
+    const tgtTrafficGb = Math.max(0.5, parseSafeNumber(best.traffic_gb, 8.0));
+    const tgtDist = parseSafeNumber(best.distance_m, 1200.0);
+
+    const maxSafeTargetGainGb = Math.max(
+        0.5,
+        tgtTrafficGb * Math.max(0.05, (75.0 - tgtLoad) / Math.max(1.0, tgtLoad))
+    );
+    const maxSafeOffloadPct = (maxSafeTargetGainGb / srcTrafficGb) * 100.0;
+    const desiredOffloadPct = Math.min(30.0, Math.max(10.0, (srcLoad - 65.0) * 0.6));
+    const offloadPct = Number(
+        Math.max(10.0, Math.min(30.0, desiredOffloadPct, maxSafeOffloadPct)).toFixed(1)
+    );
+
+    const transferGb = Number((srcTrafficGb * (offloadPct / 100.0)).toFixed(2));
+    const srcLoadAfter = Number(Math.max(10.0, srcLoad * (1.0 - offloadPct / 100.0)).toFixed(2));
+    const tgtLoadAfter = Number(
+        Math.min(75.0, tgtLoad * (1.0 + transferGb / tgtTrafficGb)).toFixed(2)
+    );
+    const srcCssrAfter = Number(Math.min(99.9, srcCssr + (offloadPct / 100.0) * 12.0).toFixed(2));
+    const srcDropAfter = Number(Math.max(0.2, srcDrop * (1.0 - offloadPct / 120.0)).toFixed(2));
+
+    return {
+        recommended_target_cell: tgtName,
+        offload_pct: offloadPct,
+        transfer_gb: transferGb,
+        reason_vn: `Đề xuất chuyển ${offloadPct}% lưu lượng (${transferGb} GB) từ ${srcName} sang hàng xóm rảnh tải ${tgtName} (cách ${Math.round(tgtDist)} m, tải ${Number(tgtLoad.toFixed(1))}%).`,
+        before: {
+            source_load_pct: Number(srcLoad.toFixed(2)),
+            target_load_pct: Number(tgtLoad.toFixed(2)),
+            source_cssr: Number(srcCssr.toFixed(2)),
+            source_drop: Number(srcDrop.toFixed(2))
+        },
+        after: {
+            source_load_pct: srcLoadAfter,
+            target_load_pct: tgtLoadAfter,
+            source_cssr: srcCssrAfter,
+            source_drop: srcDropAfter
+        }
+    };
+};
+
+/**
+ * ==============================================================================
+ * CHỨC NĂNG 7 (TÍNH NĂNG #9): ĐỀ XUẤT PHƯƠNG ÁN SAN TẢI SON BEFORE VS AFTER
+ * ==============================================================================
+ * Tuyến đường (Routes):
+ * - GET /api/spatial/son-plan/:cellName?radius=3000&max_load=50
+ * - GET /api/spatial/son-rebalance/:cellName?radius=3000&max_load=50
+ *
+ * Tham số:
+ * - cellName (path, bắt buộc): Mã định danh Cell nguồn cần lập phương án san tải (3..60 ký tự)
+ * - radius (query, tùy chọn): Bán kính quét hàng xóm bằng PostGIS ST_DWithin (mặc định 3000 m, tối đa 50000 m)
+ * - max_load (query, tùy chọn): Ngưỡng tải rảnh tối đa của Cell hàng xóm (%) (mặc định 50%, phạm vi (0, 100])
+ * - limit (query, tùy chọn): Số ứng viên hàng xóm tối đa gửi sang bộ tối ưu AI (mặc định 10, tối đa 50)
+ *
+ * Nghiệp vụ & Luồng tích hợp:
+ * 1. Truy vấn Cell nguồn và dùng PostGIS ST_DWithin tìm các Cell hàng xóm khác trạm trong bán kính radius (3000m)
+ *    có tải rảnh (< 50%), trạng thái NORMAL và CSSR >= 95% (có fallback 33 Cell đồng bộ khi DB offline).
+ * 2. Gọi AI Service POST /predict/son-rebalance (timeout 3000ms); nếu AI offline tự chạy fallback Node.js.
+ * 3. Trả về so sánh Before vs After, thông số vô tuyến đề xuất (CIO / Electrical Tilt),
+ *    mảng tọa độ Leaflet positions [[srcLat, srcLng], [tgtLat, tgtLng]] và GeoJSON LineString.
+ */
+const getSonPlan = async (req, res) => {
+    try {
+        const rawCellName = String(req.params.cellName || '').trim();
+        if (
+            !rawCellName ||
+            rawCellName.length < 3 ||
+            rawCellName.length > 60 ||
+            !/^[A-Za-z0-9_-]+$/.test(rawCellName)
+        ) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Mã Cell (cellName) không hợp lệ (3 đến 60 ký tự chữ, số, dấu gạch ngang hoặc gạch dưới)'
+            });
+        }
+
+        const radiusMeters = parseFloat(req.query.radius ?? DEFAULT_SON_RADIUS_METERS);
+        if (isNaN(radiusMeters) || radiusMeters <= 0 || radiusMeters > 50000) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tham số radius (mét) của SON phải là số dương trong khoảng (0, 50000]'
+            });
+        }
+
+        const maxNeighborLoadPct = parseFloat(req.query.max_load ?? DEFAULT_SON_MAX_NEIGHBOR_LOAD_PCT);
+        if (isNaN(maxNeighborLoadPct) || maxNeighborLoadPct <= 0 || maxNeighborLoadPct > 100) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Tham số max_load (%) phải là số dương trong khoảng (0, 100]'
+            });
+        }
+
+        const parsedLimit = parseInt(req.query.limit ?? '10', 10);
+        const safeLimit = isNaN(parsedLimit) || parsedLimit <= 0 ? 10 : Math.min(parsedLimit, 50);
+
+        const sourceQuery = `
+            SELECT
+                c.id,
+                c.node_name,
+                c.cell_name,
+                c.enodeb_id,
+                c.cell_id,
+                c.province,
+                COALESCE(NULLIF(c.province_code, ''), RIGHT(c.cell_name, 3)) AS province_code,
+                c.latitude,
+                c.longitude,
+                COALESCE(c.azimuth_deg, 0.0) AS azimuth_deg,
+                COALESCE(c.beamwidth_deg, ${DEFAULT_SECTOR_BEAMWIDTH_DEG}.0) AS beamwidth_deg,
+                COALESCE(c.cqi_avg, 12.5) AS cqi_avg,
+                COALESCE(c.cqi_bad_ratio, 0.0) AS cqi_bad_ratio,
+                COALESCE(NULLIF(c.coverage_issue, ''), 'NONE') AS coverage_issue,
+                c.cssr,
+                c.service_drop_all,
+                c.traffic_gb,
+                c.traffic_percent_hour,
+                c.user_dl_avg_thput,
+                c.user_dl_avg_thput_percent_hour,
+                COALESCE(c.a1_rule_group, 'NORMAL') AS a1_rule_group,
+                COALESCE(c.a4_flags, '{}'::text[]) AS a4_flags,
+                COALESCE(c.is_anomaly, FALSE) AS is_anomaly
+            FROM network_cells c
+            WHERE UPPER(c.cell_name) = UPPER($1)
+            LIMIT 1;
+        `;
+
+        const neighborsQuery = `
+            WITH src AS (
+                SELECT
+                    c.cell_name,
+                    c.node_name,
+                    COALESCE(c.geom, ST_SetSRID(ST_MakePoint(c.longitude, c.latitude), 4326)) AS src_geom
+                FROM network_cells c
+                WHERE UPPER(c.cell_name) = UPPER($1)
+                LIMIT 1
+            )
+            SELECT
+                b.id,
+                b.node_name,
+                b.cell_name,
+                b.enodeb_id,
+                b.cell_id,
+                b.province,
+                COALESCE(NULLIF(b.province_code, ''), RIGHT(b.cell_name, 3)) AS province_code,
+                b.latitude,
+                b.longitude,
+                COALESCE(b.azimuth_deg, 0.0) AS azimuth_deg,
+                COALESCE(b.beamwidth_deg, ${DEFAULT_SECTOR_BEAMWIDTH_DEG}.0) AS beamwidth_deg,
+                COALESCE(b.cqi_avg, 12.5) AS cqi_avg,
+                COALESCE(b.cqi_bad_ratio, 0.0) AS cqi_bad_ratio,
+                COALESCE(NULLIF(b.coverage_issue, ''), 'NONE') AS coverage_issue,
+                b.cssr,
+                b.service_drop_all,
+                b.traffic_gb,
+                b.traffic_percent_hour,
+                b.user_dl_avg_thput,
+                COALESCE(b.a1_rule_group, 'NORMAL') AS a1_rule_group,
+                COALESCE(b.is_anomaly, FALSE) AS is_anomaly,
+                ROUND(
+                    ST_Distance(
+                        src.src_geom::geography,
+                        COALESCE(b.geom, ST_SetSRID(ST_MakePoint(b.longitude, b.latitude), 4326))::geography
+                    )::numeric,
+                    1
+                ) AS distance_m,
+                ST_AsGeoJSON(
+                    ST_MakeLine(
+                        src.src_geom,
+                        COALESCE(b.geom, ST_SetSRID(ST_MakePoint(b.longitude, b.latitude), 4326))
+                    )
+                )::json AS geometry
+            FROM src
+            JOIN network_cells b
+              ON UPPER(b.cell_name) <> UPPER(src.cell_name)
+             AND UPPER(b.node_name) <> UPPER(src.node_name)
+             AND ST_DWithin(
+                     src.src_geom::geography,
+                     COALESCE(b.geom, ST_SetSRID(ST_MakePoint(b.longitude, b.latitude), 4326))::geography,
+                     $2
+                 )
+             AND ST_Distance(
+                     src.src_geom::geography,
+                     COALESCE(b.geom, ST_SetSRID(ST_MakePoint(b.longitude, b.latitude), 4326))::geography
+                 ) > 0
+            WHERE COALESCE(b.is_anomaly, FALSE) = FALSE
+              AND UPPER(COALESCE(b.a1_rule_group, 'NORMAL')) = 'NORMAL'
+              AND UPPER(COALESCE(b.coverage_issue, 'NONE')) = 'NONE'
+              AND COALESCE(b.cssr, 0) >= 95.0
+              AND COALESCE(b.traffic_percent_hour, 100.0) < $3
+            ORDER BY COALESCE(b.traffic_percent_hour, 100.0) ASC, distance_m ASC
+            LIMIT $4;
+        `;
+
+        let sourceRow = null;
+        let neighborRows = [];
+        let dataSource = 'PostgreSQL_PostGIS';
+
+        try {
+            const srcResult = await db.query(sourceQuery, [rawCellName]);
+            if (!srcResult?.rows || srcResult.rows.length === 0) {
+                return res.status(404).json({
+                    status: 'error',
+                    message: `Không tìm thấy Cell ${rawCellName} trong cơ sở dữ liệu`
+                });
+            }
+            sourceRow = srcResult.rows[0];
+            const nbResult = await db.query(neighborsQuery, [
+                rawCellName,
+                radiusMeters,
+                maxNeighborLoadPct,
+                safeLimit
+            ]);
+            neighborRows = nbResult?.rows || [];
+        } catch (dbErr) {
+            // Chế độ dự phòng Offline đồng bộ 33 Cell + 4 cặp kịch bản SON giữa kỳ
+            dataSource = 'Fallback_Seed_Dataset';
+            const sonCells = FALLBACK_SECTOR_CELLS.map((cell) =>
+                SON_MIDTERM_CELL_OVERRIDES[cell.cell_name]
+                    ? { ...cell, ...SON_MIDTERM_CELL_OVERRIDES[cell.cell_name] }
+                    : { ...cell }
+            );
+
+            sourceRow = sonCells.find(
+                (c) => String(c.cell_name).toUpperCase() === rawCellName.toUpperCase()
+            );
+
+            if (!sourceRow) {
+                return res.status(404).json({
+                    status: 'error',
+                    message: `Không tìm thấy Cell ${rawCellName} trong tập dữ liệu hệ thống`
+                });
+            }
+
+            neighborRows = sonCells
+                .filter((b) => {
+                    if (String(b.cell_name).toUpperCase() === String(sourceRow.cell_name).toUpperCase()) {
+                        return false;
+                    }
+                    if (String(b.node_name).toUpperCase() === String(sourceRow.node_name).toUpperCase()) {
+                        return false;
+                    }
+                    if (
+                        Boolean(b.is_anomaly) ||
+                        String(b.a1_rule_group || 'NORMAL').toUpperCase() !== 'NORMAL' ||
+                        String(b.coverage_issue || 'NONE').toUpperCase() !== 'NONE'
+                    ) {
+                        return false;
+                    }
+                    if (parseSafeNumber(b.cssr, 0) < 95.0) return false;
+                    if (parseSafeNumber(b.traffic_percent_hour, 100.0) >= maxNeighborLoadPct) {
+                        return false;
+                    }
+                    const dist = calculateHaversineMeters(
+                        sourceRow.latitude,
+                        sourceRow.longitude,
+                        b.latitude,
+                        b.longitude
+                    );
+                    return dist > 0 && dist <= radiusMeters;
+                })
+                .map((b) => {
+                    const dist = Number(
+                        calculateHaversineMeters(
+                            sourceRow.latitude,
+                            sourceRow.longitude,
+                            b.latitude,
+                            b.longitude
+                        ).toFixed(1)
+                    );
+                    return {
+                        ...b,
+                        distance_m: dist,
+                        geometry: {
+                            type: 'LineString',
+                            coordinates: [
+                                [Number(sourceRow.longitude), Number(sourceRow.latitude)],
+                                [Number(b.longitude), Number(b.latitude)]
+                            ]
+                        }
+                    };
+                })
+                .sort(
+                    (a, b) =>
+                        parseSafeNumber(a.traffic_percent_hour, 100) -
+                            parseSafeNumber(b.traffic_percent_hour, 100) ||
+                        a.distance_m - b.distance_m
+                )
+                .slice(0, safeLimit);
+        }
+
+        // Chuẩn hóa dữ liệu đầu vào gửi sang AI Service (/predict/son-rebalance, giới hạn traffic_percent_hour <= 300)
+        const normalizedSource = {
+            cell_name: sourceRow.cell_name,
+            node_name: sourceRow.node_name,
+            province: sourceRow.province,
+            province_code: sourceRow.province_code,
+            latitude: Number(sourceRow.latitude),
+            longitude: Number(sourceRow.longitude),
+            position: [Number(sourceRow.latitude), Number(sourceRow.longitude)],
+            azimuth_deg: parseSafeNumber(sourceRow.azimuth_deg, 0),
+            cqi_avg: parseSafeNumber(sourceRow.cqi_avg, 12.5),
+            coverage_issue: String(sourceRow.coverage_issue || 'NONE').toUpperCase(),
+            a1_rule_group: sourceRow.a1_rule_group || 'NORMAL',
+            cssr: Number(Math.max(0, Math.min(100, parseSafeNumber(sourceRow.cssr, 95.0))).toFixed(2)),
+            service_drop_all: Number(
+                Math.max(0, Math.min(100, parseSafeNumber(sourceRow.service_drop_all, 1.0))).toFixed(2)
+            ),
+            traffic_gb: Number(Math.max(0.1, parseSafeNumber(sourceRow.traffic_gb, 8.0)).toFixed(2)),
+            traffic_percent_hour: Number(
+                Math.max(0, Math.min(300, parseSafeNumber(sourceRow.traffic_percent_hour, 90.0))).toFixed(2)
+            )
+        };
+
+        const normalizedCandidates = neighborRows.map((nb) => ({
+            cell_name: nb.cell_name,
+            node_name: nb.node_name,
+            province: nb.province,
+            province_code: nb.province_code,
+            latitude: Number(nb.latitude),
+            longitude: Number(nb.longitude),
+            position: [Number(nb.latitude), Number(nb.longitude)],
+            azimuth_deg: parseSafeNumber(nb.azimuth_deg, 0),
+            cqi_avg: parseSafeNumber(nb.cqi_avg, 12.5),
+            cssr: Number(Math.max(0, Math.min(100, parseSafeNumber(nb.cssr, 98.0))).toFixed(2)),
+            service_drop_all: Number(
+                Math.max(0, Math.min(100, parseSafeNumber(nb.service_drop_all, 0.5))).toFixed(2)
+            ),
+            traffic_gb: Number(Math.max(0.5, parseSafeNumber(nb.traffic_gb, 4.0)).toFixed(2)),
+            traffic_percent_hour: Number(
+                Math.max(0, Math.min(300, parseSafeNumber(nb.traffic_percent_hour, 30.0))).toFixed(2)
+            ),
+            distance_m: Number(Math.max(1.0, parseSafeNumber(nb.distance_m, 1200.0)).toFixed(1)),
+            geometry:
+                typeof nb.geometry === 'string'
+                    ? JSON.parse(nb.geometry)
+                    : nb.geometry || {
+                          type: 'LineString',
+                          coordinates: [
+                              [normalizedSource.longitude, normalizedSource.latitude],
+                              [Number(nb.longitude), Number(nb.latitude)]
+                          ]
+                      }
+        }));
+
+        // Gọi AI Service POST /predict/son-rebalance (timeout 3000ms), fallback Node.js khi AI offline
+        const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+        let aiSource = 'VNPT_AI_SON_FastAPI';
+        let sonResult = null;
+
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 3000);
+            const aiResponse = await fetch(`${aiServiceUrl}/predict/son-rebalance`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    source_cell: {
+                        cell_name: normalizedSource.cell_name,
+                        cssr: normalizedSource.cssr,
+                        service_drop_all: normalizedSource.service_drop_all,
+                        traffic_gb: normalizedSource.traffic_gb,
+                        traffic_percent_hour: normalizedSource.traffic_percent_hour
+                    },
+                    candidates: normalizedCandidates.map((c) => ({
+                        cell_name: c.cell_name,
+                        node_name: c.node_name,
+                        cssr: c.cssr,
+                        service_drop_all: c.service_drop_all,
+                        traffic_gb: c.traffic_gb,
+                        traffic_percent_hour: c.traffic_percent_hour,
+                        distance_m: c.distance_m
+                    }))
+                }),
+                signal: controller.signal
+            });
+            clearTimeout(timeoutId);
+
+            if (aiResponse.ok) {
+                sonResult = await aiResponse.json();
+            } else {
+                throw new Error(`AI Service trả về mã trạng thái ${aiResponse.status}`);
+            }
+        } catch (aiErr) {
+            aiSource = 'Fallback_SON_Optimizer_Node';
+            sonResult = computeSonRebalanceFallback(normalizedSource, normalizedCandidates);
+        }
+
+        const recommendedName = sonResult.recommended_target_cell || null;
+        const selectedTarget = recommendedName
+            ? normalizedCandidates.find(
+                  (c) => c.cell_name.toUpperCase() === String(recommendedName).toUpperCase()
+              ) || null
+            : null;
+
+        const positions = selectedTarget
+            ? [
+                  [normalizedSource.latitude, normalizedSource.longitude],
+                  [selectedTarget.latitude, selectedTarget.longitude]
+              ]
+            : [];
+
+        const offloadPct = Number(parseSafeNumber(sonResult.offload_pct, 0).toFixed(1));
+        const transferGb = Number(parseSafeNumber(sonResult.transfer_gb, 0).toFixed(2));
+        const beforeState = sonResult.before || {
+            source_load_pct: normalizedSource.traffic_percent_hour,
+            target_load_pct: selectedTarget ? selectedTarget.traffic_percent_hour : 0,
+            source_cssr: normalizedSource.cssr,
+            source_drop: normalizedSource.service_drop_all
+        };
+        const afterState = sonResult.after || { ...beforeState };
+
+        const improvement = {
+            source_load_delta_pct: Number(
+                (afterState.source_load_pct - beforeState.source_load_pct).toFixed(2)
+            ),
+            source_cssr_delta: Number((afterState.source_cssr - beforeState.source_cssr).toFixed(2)),
+            source_drop_delta: Number((afterState.source_drop - beforeState.source_drop).toFixed(2)),
+            target_load_delta_pct: Number(
+                (afterState.target_load_pct - beforeState.target_load_pct).toFixed(2)
+            )
+        };
+
+        const radioAction = selectedTarget
+            ? {
+                  cio_offset_db: offloadPct > 20 ? 3 : 2,
+                  electrical_tilt_delta_deg: offloadPct > 20 ? 2 : 1,
+                  guardrail_passed: afterState.target_load_pct <= 75.0
+              }
+            : null;
+
+        const geojsonFeatures = selectedTarget
+            ? [
+                  {
+                      type: 'Feature',
+                      id: `SON__${normalizedSource.cell_name}__TO__${selectedTarget.cell_name}`,
+                      geometry: selectedTarget.geometry,
+                      properties: {
+                          source_cell: normalizedSource.cell_name,
+                          source_node: normalizedSource.node_name,
+                          target_cell: selectedTarget.cell_name,
+                          target_node: selectedTarget.node_name,
+                          distance_m: selectedTarget.distance_m,
+                          offload_pct: offloadPct,
+                          transfer_gb: transferGb,
+                          before: beforeState,
+                          after: afterState,
+                          positions
+                      }
+                  }
+              ]
+            : [];
+
+        return res.status(200).json({
+            status: 'success',
+            message: selectedTarget
+                ? `Lập phương án san tải SON cho Cell ${normalizedSource.cell_name} sang ${selectedTarget.cell_name} thành công`
+                : `Đã quét SON cho Cell ${normalizedSource.cell_name} nhưng chưa tìm thấy hàng xóm rảnh tải < ${maxNeighborLoadPct}% trong bán kính ${radiusMeters} m`,
+            data_source: dataSource,
+            ai_source: aiSource,
+            son_params: {
+                algorithm: 'PostGIS ST_DWithin + AI SON Rebalance Optimizer',
+                radius_meters: radiusMeters,
+                max_neighbor_load_pct: maxNeighborLoadPct
+            },
+            positions,
+            data: {
+                cell_name: normalizedSource.cell_name,
+                source_cell: normalizedSource,
+                recommended_target_cell: selectedTarget ? selectedTarget.cell_name : null,
+                target_cell: selectedTarget
+                    ? {
+                          cell_name: selectedTarget.cell_name,
+                          node_name: selectedTarget.node_name,
+                          province: selectedTarget.province,
+                          province_code: selectedTarget.province_code,
+                          latitude: selectedTarget.latitude,
+                          longitude: selectedTarget.longitude,
+                          position: selectedTarget.position,
+                          azimuth_deg: selectedTarget.azimuth_deg,
+                          cqi_avg: selectedTarget.cqi_avg,
+                          cssr: selectedTarget.cssr,
+                          service_drop_all: selectedTarget.service_drop_all,
+                          traffic_gb: selectedTarget.traffic_gb,
+                          traffic_percent_hour: selectedTarget.traffic_percent_hour,
+                          distance_m: selectedTarget.distance_m
+                      }
+                    : null,
+                offload_pct: offloadPct,
+                transfer_gb: transferGb,
+                reason_vn: sonResult.reason_vn || '',
+                radio_action: radioAction,
+                before: beforeState,
+                after: afterState,
+                improvement,
+                positions,
+                distance_m: selectedTarget ? selectedTarget.distance_m : null,
+                candidates_count: normalizedCandidates.length,
+                candidates: normalizedCandidates.map(({ geometry, ...rest }) => rest),
+                geojson: {
+                    type: 'FeatureCollection',
+                    features: geojsonFeatures
+                }
+            },
+            evaluated_at: new Date().toISOString()
+        });
+    } catch (error) {
+        console.error('[SPATIAL ERROR getSonPlan]:', error.message);
+        return res.status(500).json({
+            status: 'error',
+            message: 'Lỗi truy vấn không gian PostGIS khi lập phương án san tải SON',
+            details: error.message
+        });
+    }
+};
+
 module.exports = {
     getStationsGeoJSON,
     getDegradedClustersGeoJSON,
@@ -2588,6 +3167,8 @@ module.exports = {
     getNearbyCells,
     getSectorsGeoJSON,
     getDominoFlow,
+    getSonPlan,
+    computeSonRebalanceFallback,
     buildSectorPolygonGeoJSON,
     evaluateDominoFlowPair,
     evaluateCellA1Anomalies,
