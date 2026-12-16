@@ -539,3 +539,229 @@ Nhánh bàn giao: `feature/quy-domino-flow-layer`.
 Pull Request: Chờ tạo sau khi hoàn tất rà soát mã nguồn.
 
 Trạng thái: Đã triển khai chức năng Domino Flow Layer và kiểm thử hiển thị với PostgreSQL/PostGIS; chưa xác nhận hoàn tất toàn bộ QA và chưa merge vào main.
+
+
+## 12. Gộp Tuần 8-9: SonTransferLayer (#9) và bản đồ What-If (#3)
+
+Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA).
+
+Nhánh Git: feature/quy-son-and-whatif-map.
+
+### 12.1. Mục tiêu triển khai
+
+Bổ sung khả năng trực quan hóa phương án san tải SON
+và mô phỏng sự suy giảm chất lượng mạng khi lưu lượng
+tăng đột biến trong các dịp lễ Tết hoặc sự kiện lớn.
+
+Giữ nguyên các lớp bản đồ và chức năng đã triển khai
+trong các tuần trước.
+
+### 12.2. Lớp tia san tải SON (SonTransferLayer)
+
+File triển khai:
+
+- frontend-webgis/src/components/Map/SonTransferLayer.jsx.
+- frontend-webgis/src/components/Map/MapContainer.jsx.
+- frontend-webgis/src/components/Map/MapContainer.css.
+
+Nguồn dữ liệu:
+
+- Phương án SON được truyền từ App.jsx thông qua
+  thuộc tính activeSonPlan.
+- Chuẩn hóa dữ liệu bằng hàm
+  extractSonOffloadArrowForMap trong services/api.js.
+
+Quy trình xử lý:
+
+1. Kiểm tra phương án san tải và dữ liệu Cell nguồn,
+   Cell đích.
+2. Kiểm tra tính hợp lệ của tọa độ địa lý.
+3. Kiểm tra tỷ lệ dịch chuyển lưu lượng.
+4. Vẽ Polyline nối từ Cell nguồn đến Cell đích.
+5. Tạo mũi tên chỉ hướng dịch chuyển bằng Polygon.
+6. Hiển thị Tooltip tiếng Việt chứa thông tin san tải.
+
+Quy định trực quan hóa:
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Màu sắc tia SON | #10b981 |
+| Kiểu đường | Nét đứt |
+| Độ dày | 4 pixel |
+| Hiệu ứng | Chuyển động liên tục |
+| Hướng | Cell nghẽn tải đến Cell rảnh tải |
+| Lớp hiển thị | son-transfer-pane |
+| Z-index | 425 |
+
+Tooltip bao gồm:
+
+- Tên Cell nguồn.
+- Tên Cell đích.
+- Tải Cell nguồn trước và sau san tải.
+- Tải Cell đích trước và sau san tải.
+- Tỷ lệ dịch chuyển lưu lượng.
+- Lưu lượng được chuyển tính bằng GB.
+
+Không hiển thị tia SON khi phương án không hợp lệ,
+tọa độ bị thiếu hoặc tỷ lệ san tải không dương.
+
+Phương án SON chỉ phục vụ trực quan hóa và hỗ trợ
+ra quyết định, không trực tiếp thay đổi cấu hình mạng.
+
+### 12.3. Chế độ bản đồ giả lập What-If
+
+MapContainer tiếp nhận các thuộc tính:
+
+| Thuộc tính | Ý nghĩa |
+|---|---|
+| surgeMultiplier | Hệ số nhân lưu lượng |
+| whatIfResult | Kết quả giả lập từ Backend |
+| onChangeSurgeMultiplier | Hàm thay đổi hệ số |
+| activeSonPlan | Phương án san tải đang chọn |
+
+Các hệ số hỗ trợ trên giao diện:
+
+- 1x: Chế độ bình thường.
+- x1.5: Giả lập tăng lưu lượng 1.5 lần.
+- x3: Giả lập tăng lưu lượng 3 lần.
+- x5: Giả lập tăng lưu lượng 5 lần.
+
+MapContainer không gọi lại API What-If mà sử dụng
+kết quả được App.jsx truyền xuống.
+
+Kết quả giả lập chỉ được sử dụng khi hệ số và tỉnh
+khớp với lựa chọn hiện tại.
+
+### 12.4. Quy tắc thay đổi màu Cell
+
+Kết quả mô phỏng được ghép với dữ liệu Cell hiện tại
+thông qua tên Cell đã chuẩn hóa.
+
+Sử dụng trường risk_after để xác định màu Marker.
+
+| risk_after | Màu hiển thị | Ý nghĩa |
+|---|---|---|
+| HIGH | #ff3b5c | Rủi ro cao |
+| MEDIUM | #ffb020 | Rủi ro trung bình |
+| LOW | #00e5a0 | Rủi ro thấp |
+
+Marker What-If được ưu tiên hiển thị khi có kết quả
+giả lập, kể cả khi lớp Sector đang được bật.
+
+Khi quay về hệ số 1x, hệ thống sử dụng trạng thái
+và màu sắc gốc của Cell.
+
+### 12.5. Vùng suy giảm sau giả lập
+
+Cell mới suy giảm được xác định khi:
+
+- Trước giả lập: CSSR từ 95% trở lên và tải dưới 85%.
+- Sau giả lập: CSSR dưới 95% hoặc tải từ 85% trở lên.
+
+Vùng suy giảm mới được hiển thị bằng hình tròn
+màu đỏ, đường viền nét đứt và nền bán trong suốt.
+
+Bán kính vùng suy giảm được tính theo tải sau giả lập:
+
+Radius = min(1500, 500 + max(0, LoadAfter - 85) * 8).
+
+Đơn vị bán kính: mét.
+
+Đây là bán kính minh họa phục vụ Prototype,
+không phải bán kính phủ sóng đo thực tế.
+
+Lớp vùng suy giảm giả lập được xây dựng độc lập,
+không thay đổi ClusterZoneLayer hiện có.
+
+### 12.6. Banner và Popup giả lập
+
+Khi hệ số lưu lượng lớn hơn 1, hiển thị banner:
+
+CHẾ ĐỘ GIẢ LẬP LỄ TẾT x...
+
+Banner cung cấp nút Quay về 1x để trở lại chế độ
+bản đồ bình thường.
+
+Popup của Cell hiển thị thêm:
+
+- CSSR trước và sau giả lập.
+- Tải lưu lượng trước và sau giả lập.
+- Trạng thái Cell mới suy giảm nếu có.
+
+Thông tin KPI giả lập phải được phân biệt rõ với
+KPI gốc và không được ghi vào cơ sở dữ liệu.
+
+### 12.7. Bảo toàn các lớp bản đồ hiện có
+
+Giữ nguyên các component:
+
+- DominoFlowLayer.
+- SectorFanLayer.
+- SovereigntyLayer.
+- HeatmapLayer.
+- ClusterZoneLayer.
+
+Không thay đổi dữ liệu hoặc logic nghiệp vụ của
+các lớp bản đồ do thành viên khác phụ trách.
+
+Hiệu ứng tia SON hỗ trợ thiết lập giảm chuyển động
+prefers-reduced-motion của thiết bị.
+
+### 12.8. Kế hoạch kiểm thử
+
+| STT | Nội dung kiểm thử | Kết quả yêu cầu |
+|---|---|---|
+| 1 | Hiển thị tia SON | Đúng hướng và màu xanh ngọc |
+| 2 | Tooltip SON | Đủ tải trước/sau và tỷ lệ chuyển |
+| 3 | Thu phóng bản đồ | Mũi tên giữ hướng và kích thước phù hợp |
+| 4 | Giả lập x1.5 | Hiển thị đúng kết quả Backend |
+| 5 | Giả lập x3 | Hiển thị đúng màu và vùng suy giảm |
+| 6 | Giả lập x5 | Hiển thị đúng màu và vùng suy giảm |
+| 7 | Quay về 1x | Khôi phục trạng thái bản đồ gốc |
+| 8 | Lọc theo tỉnh | Không sử dụng kết quả giả lập sai tỉnh |
+| 9 | Domino và Sector | Giữ nguyên chức năng hiện có |
+| 10 | SovereigntyLayer | Giữ nguyên lớp chủ quyền |
+| 11 | ESLint | Không phát sinh lỗi |
+| 12 | Vite Build | Build thành công |
+
+Lệnh kiểm thử:
+
+    npm run lint
+
+    npm run build
+
+Kết quả thực tế cần được xác nhận trước khi mở
+Pull Request.
+
+### 12.9. Phối hợp tích hợp API
+
+Frontend sử dụng kết quả What-If từ services/api.js
+và App.jsx.
+
+Cần phối hợp Đỗ Ngọc Lân và Nguyễn Ngọc Duy
+thống nhất đường dẫn API What-If giữa Frontend
+và Backend của Võ Anh Thao.
+
+Không chỉnh sửa services/api.js ngoài phạm vi
+nhiệm vụ được phân công.
+
+Kiểm tra thêm trường hợp đổi tỉnh và chuyển nhanh
+giữa các hệ số giả lập để tránh hiển thị kết quả cũ.
+
+### 12.10. Bàn giao
+
+Nhánh bàn giao:
+
+feature/quy-son-and-whatif-map.
+
+Bàn giao Nguyễn Ngọc Duy kiểm thử End-to-End
+toàn bộ các lớp WebGIS cùng UI Sidebar của
+Minh Trường.
+
+Mục tiêu tích hợp: Chốt bản Demo Giữa Kỳ
+tối ngày 22/12/2026.
+
+Trạng thái: Đã chuẩn bị phần triển khai SON Transfer
+Layer và bản đồ What-If. Kết quả ESLint, Vite Build
+và kiểm thử trình duyệt cần được xác nhận trước
+khi merge vào main.

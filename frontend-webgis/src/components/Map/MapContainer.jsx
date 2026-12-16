@@ -14,6 +14,9 @@ import {
   Popup,
   ZoomControl,
   CircleMarker,
+  Circle,
+  Tooltip,
+  Pane,
   useMap,
   useMapEvents,
 } from "react-leaflet";
@@ -26,6 +29,9 @@ import SectorFanLayer from "./SectorFanLayer";
 
 // Tuần 7: Lớp trực quan hóa nguy cơ lan truyền Domino.
 import DominoFlowLayer from "./DominoFlowLayer";
+
+// Gộp tuần 8-9: Lớp phương án san tải SON (#9).
+import SonTransferLayer from "./SonTransferLayer";
 
 // Lớp hiển thị vùng nhiệt.
 import HeatmapLayer from "./HeatmapLayer";
@@ -199,6 +205,12 @@ function MapContainer({
   clusters = [],
   selectedCluster = null,
   onSelectCluster,
+
+  // Gộp tuần 8-9: Nhận phương án SON và kết quả What-If từ App.jsx.
+  activeSonPlan = null,
+  surgeMultiplier = 1,
+  whatIfResult = null,
+  onChangeSurgeMultiplier,
 }) {
 
   // ============================================================================
@@ -356,8 +368,71 @@ function MapContainer({
   //
   // Giữ nguyên logic ưu tiên Cell nguy cơ cao
   // để tránh bị các Cell ổn định che khuất.
+
+  // ============================================================================
+  // GỘP TUẦN 8-9: XỬ LÝ DỮ LIỆU BẢN ĐỒ GIẢ LẬP WHAT-IF (#3)
+  // Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
+  // ============================================================================
+  // Chỉ sử dụng kết quả đúng với kịch bản đang chọn.
+  // Không ghi đè KPI thật hoặc thay đổi danh sách Cell của App.jsx.
+
+  const isWhatIf = Number(surgeMultiplier) > 1;
+
+  const scenario = whatIfResult?.data ?? whatIfResult;
+
+  // Kiểm tra kết quả giả lập có khớp hệ số và tỉnh đang chọn.
+  const scenarioReady =
+    isWhatIf &&
+    Number(scenario?.multiplier) === Number(surgeMultiplier) &&
+    String(scenario?.province ?? whatIfResult?.province ?? "ALL")
+      .toUpperCase() === String(selectedProvince).toUpperCase() &&
+    Array.isArray(scenario?.impacted_cells);
+
+  // Ghép kết quả giả lập với Cell thông qua tên Cell.
+  const simulatedByCell = new Map(
+    (scenarioReady ? scenario.impacted_cells : [])
+      .filter(
+        (cell) =>
+          cell?.cell_name &&
+          ["LOW", "MEDIUM", "HIGH"].includes(cell.risk_after) &&
+          [
+            cell.cssr_before,
+            cell.cssr_after,
+            cell.load_before_pct,
+            cell.load_after_pct,
+          ].every(
+            (value) =>
+              value != null &&
+              value !== "" &&
+              Number.isFinite(Number(value))
+          )
+      )
+      .map((cell) => [sectorCellKey(cell), cell])
+  );
+
+  // Xác định Cell mới chuyển sang trạng thái suy giảm.
+  // Sử dụng ngưỡng thống nhất với mô hình What-If của nhóm.
+  const isNewlyDegraded = (cell) =>
+    Number(cell.cssr_before) >= 95 &&
+    Number(cell.load_before_pct) < 85 &&
+    (
+      Number(cell.cssr_after) < 95 ||
+      Number(cell.load_after_pct) >= 85
+    );
+
   const sortedStations = [...stations].sort((a, b) => {
+
     const getPriority = (item) => {
+      // Ưu tiên mức rủi ro theo kết quả What-If nếu có.
+      const simulation = simulatedByCell.get(sectorCellKey(item));
+
+      if (simulation) {
+        return {
+          HIGH: 2,
+          MEDIUM: 1,
+          LOW: 0,
+        }[simulation.risk_after];
+      }
       const rule = String(
         item.a1_rule_group || ""
       ).toLowerCase();
@@ -432,7 +507,36 @@ function MapContainer({
               : "Chế độ Dự phòng: Dữ liệu mẫu VNPT NET"}
         </div>
 
+
+        {/* Gộp tuần 8-9: Banner chế độ giả lập What-If (#3). */}
+        {isWhatIf && (
+          <div
+            className="whatif-map-banner"
+            role="status"
+          >
+            <strong>
+              CHẾ ĐỘ GIẢ LẬP LỄ TẾT x{surgeMultiplier}
+            </strong>
+
+            <span>
+              {scenarioReady
+                ? "Dữ liệu mô phỏng, không phải sự cố thực tế"
+                : "Chưa có kết quả phù hợp với kịch bản/bộ lọc"}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => onChangeSurgeMultiplier?.(1)}
+              disabled={!onChangeSurgeMultiplier}
+            >
+              Quay về 1x
+            </button>
+          </div>
+        )}
+
         {/* Nhóm nút điều khiển các lớp bản đồ. */}
+
+        
         <div className="map-overlay-actions">
 
           {/* Nút bật/tắt chế độ sa bàn 3D. */}
@@ -653,6 +757,93 @@ function MapContainer({
           searchTerm={searchTerm}
         />
 
+
+        {/* ================================================================
+            GỘP TUẦN 8-9: TIA SAN TẢI SON (#9)
+            Phụ trách: Võ Ngọc Quý
+            ================================================================ */}
+
+        {/* Hiển thị phương án SON được chọn từ Sidebar. */}
+        <SonTransferLayer plan={activeSonPlan} />
+
+        {/* ================================================================
+            GỘP TUẦN 8-9: VÙNG SUY GIẢM GIẢ LẬP WHAT-IF (#3)
+            ================================================================ */}
+
+        {/* Vẽ lớp riêng, không thay đổi ClusterZoneLayer thật. */}
+        {scenarioReady && showClusterZones && (
+          <Pane
+            name="whatif-zone-pane"
+            style={{ zIndex: 390 }}
+          >
+            {sortedStations.map((station) => {
+              const simulation = simulatedByCell.get(
+                sectorCellKey(station)
+              );
+
+              // Chỉ vẽ vùng cho Cell mới chuyển sang suy giảm.
+              if (
+                !simulation ||
+                !isNewlyDegraded(simulation)
+              ) {
+                return null;
+              }
+
+              // Kiểm tra dữ liệu tọa độ.
+              if (
+                station.latitude == null ||
+                station.longitude == null ||
+                station.latitude === "" ||
+                station.longitude === ""
+              ) {
+                return null;
+              }
+
+              const lat = Number(station.latitude);
+              const lng = Number(station.longitude);
+
+              if (
+                !Number.isFinite(lat) ||
+                !Number.isFinite(lng) ||
+                Math.abs(lat) > 90 ||
+                Math.abs(lng) > 180
+              ) {
+                return null;
+              }
+
+              // Bán kính minh họa từ 500 đến 1500 mét.
+              // Tăng kích thước vùng theo tải sau giả lập.
+              const radius = Math.min(
+                1500,
+                500 +
+                  Math.max(
+                    0,
+                    Number(simulation.load_after_pct) - 85
+                  ) * 8
+              );
+
+              return (
+                <Circle
+                  key={sectorCellKey(station)}
+                  center={[lat, lng]}
+                  radius={radius}
+                  pathOptions={{
+                    color: "#ff3b5c",
+                    fillColor: "#ff3b5c",
+                    fillOpacity: 0.15,
+                    weight: 2,
+                    dashArray: "6 6",
+                  }}
+                >
+                  <Tooltip sticky>
+                    Vùng suy giảm giả lập: {station.cell_name}
+                  </Tooltip>
+                </Circle>
+              );
+            })}
+          </Pane>
+        )}
+
         {/* Lớp hiển thị vùng nhiệt. */}
         <HeatmapLayer
           stations={sortedStations}
@@ -685,19 +876,35 @@ function MapContainer({
             ================================================================ */}
 
         {sortedStations.map((station, index) => {
+        
+          // Lấy kết quả giả lập tương ứng với Cell hiện tại.
+          const simulation = simulatedByCell.get(
+            sectorCellKey(station)
+          );
+
+          // Kiểm tra Cell mới suy giảm sau giả lập.
+          const newlyDegraded =
+            simulation && isNewlyDegraded(simulation);
 
           // Chỉ ẩn chấm Cell khi đã có quạt Sector hợp lệ.
           // Giữ lại chấm Cell nếu API Sector lỗi hoặc thiếu dữ liệu.
+
+          // Giữ Marker giả lập để hiển thị màu rủi ro What-If.
+          // Không thay đổi logic Sector của chế độ bình thường.
           if (
             showFans &&
+            !simulation &&
             sectorKeys.has(sectorCellKey(station))
           ) {
             return null;
           }
 
           // Chuẩn hóa mức độ rủi ro.
+          // Ưu tiên nhãn rủi ro sau giả lập nếu có.
           const riskKey = String(
-            station.risk_level || "LOW"
+            simulation?.risk_after ||
+            station.risk_level ||
+            "LOW"
           ).toUpperCase();
 
           // Chuẩn hóa nhóm cảnh báo A1.
@@ -708,8 +915,13 @@ function MapContainer({
           // Ưu tiên màu sắc theo nhóm nghiệp vụ A1.
           // Kỹ thuật: màu vàng.
           // Vận hành: màu đỏ.
-          const riskColor =
-            ruleGroup === "a1_rule_kt"
+          const riskColor = simulation
+            ? ({
+                HIGH: "#ff3b5c",
+                MEDIUM: "#ffb020",
+                LOW: "#00e5a0",
+              }[riskKey])
+            : ruleGroup === "a1_rule_kt"
               ? "#ffb020"
               : ruleGroup === "a1_rule_vh"
                 ? "#ff3b5c"
@@ -758,15 +970,17 @@ function MapContainer({
                 index
               }
               center={[lat, lng]}
-              radius={isSelected ? 12 : 8}
+              radius={isSelected ? 12 : newlyDegraded ? 11 : 8}
               pathOptions={{
                 color: isSelected
                   ? "#0f172a"
                   : "#ffffff",
-                weight: isSelected ? 3 : 2,
+                weight: isSelected || newlyDegraded ? 3 : 2,
+                dashArray: newlyDegraded ? "4 3" : undefined,
                 fillColor: riskColor,
                 fillOpacity: 0.95,
               }}
+
               eventHandlers={{
                 click: () => {
                   if (onSelectStation) {
@@ -799,6 +1013,42 @@ function MapContainer({
                     </span>
 
                   </div>
+
+                  {/* Gộp tuần 8-9: Hiển thị KPI trước/sau giả lập. */}
+                  {simulation && (
+                    <div className="whatif-popup-info">
+
+                      <strong>
+                        Kết quả giả lập x{surgeMultiplier}
+                      </strong>
+
+                      <div>
+                        CSSR:{" "}
+                        {formatKPI(simulation.cssr_before, "%")}
+                        {" đến "}
+                        {formatKPI(simulation.cssr_after, "%")}
+                      </div>
+
+                      <div>
+                        Tải:{" "}
+                        {formatKPI(simulation.load_before_pct, "%")}
+                        {" đến "}
+                        {formatKPI(simulation.load_after_pct, "%")}
+                      </div>
+
+                      {newlyDegraded && (
+                        <div>
+                          Cell mới suy giảm theo mô hình
+                        </div>
+                      )}
+
+                      <small>
+                        KPI bên dưới là dữ liệu gốc.
+                      </small>
+
+                    </div>
+                  )}
+
 
                   {/* Tên trạm viễn thông. */}
                   <h3 className="gis-popup-title">
@@ -954,6 +1204,34 @@ function MapContainer({
         <div className="legend-title">
           CHÚ GIẢI RỦI RO VNPT NET
         </div>
+
+        {/* Gộp tuần 8-9: Chú giải tia san tải SON (#9). */}
+        {activeSonPlan && (
+          <div className="legend-item">
+            <span
+              className="son-legend-line"
+              aria-hidden="true"
+            />
+
+            <span>
+              Tia xanh ngọc: Phương án san tải SON
+            </span>
+          </div>
+        )}
+
+        {/* Chú giải vùng suy giảm giả lập What-If (#3). */}
+        {isWhatIf && (
+          <div className="legend-item">
+            <span
+              className="whatif-legend-dot"
+              aria-hidden="true"
+            />
+
+            <span>
+              Vòng nét đứt: Cell mới suy giảm giả lập
+            </span>
+          </div>
+        )}
 
         {/* ==================================================================
             6.1. CHÚ GIẢI QUẠT PHỦ SÓNG - TUẦN 6
