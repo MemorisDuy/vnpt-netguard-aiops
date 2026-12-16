@@ -909,6 +909,7 @@ function App() {
         surgeMultiplier={surgeMultiplier}
         whatIfResult={whatIfResult}
         onChangeSurgeMultiplier={handleChangeSurgeMultiplier}
+        onSurgeMultiplierChange={handleChangeSurgeMultiplier}
         loading={loading}
         dataSource={dataSource}
       />
