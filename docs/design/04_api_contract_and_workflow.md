@@ -711,3 +711,350 @@ chưa đủ dữ liệu so sánh phạm vi ảnh hưởng.
 
 Khi diagnosis là NONE và is_anomaly là true, hiển thị
 chưa xác định nguyên nhân thay vì thông báo mạng bình thường.
+
+
+
+## 11. Hợp đồng API - Auto-Scan và Webhook (#5a)
+
+Phụ trách phát triển: Võ Anh Thao - Backend Developer.
+
+### 11.1. Quét tự động cảnh báo
+
+- Endpoint: GET /api/alerts/auto-scan
+- Tham số tùy chọn: province (mặc định ALL).
+- Phương thức: GET.
+
+Quy trình xử lý:
+
+1. Lấy danh sách Cell từ Priority Controller.
+2. Kiểm tra mức cảnh báo Time-to-Breach của từng Cell.
+3. Lọc các Cell thuộc nhóm P1 hoặc CRITICAL.
+4. Sắp xếp theo điểm ưu tiên giảm dần.
+5. Trả về danh sách cảnh báo cho Frontend.
+
+Response JSON mẫu:
+
+```json
+{
+  "status": "success",
+  "message": "Quét cảnh báo Cell thành công",
+  "data_source": "PostgreSQL_PostGIS",
+  "summary": {
+    "total_scanned": 33,
+    "total_alerts": 1,
+    "p1_count": 1,
+    "critical_count": 1
+  },
+  "data": [
+    {
+      "cell_name": "4G-CRA032M11-CTO",
+      "province_code": "CTO",
+      "priority_tier": "P1",
+      "priority_score": 85,
+      "severity": "CRITICAL",
+      "hours_to_breach": 1.5,
+      "department": "Phòng Vận hành"
+    }
+  ]
+}
+```
+
+API chỉ đọc dữ liệu và không tự động gửi Webhook.
+
+Dữ liệu Time-to-Breach mô phỏng phải được phân biệt
+với cảnh báo thực tế khi hiển thị trên Frontend.
+
+### 11.2. Điều phối cảnh báo Discord/Viber
+
+- Endpoint: POST /api/alerts/dispatch
+- Content-Type: application/json.
+
+Request JSON mẫu:
+
+```json
+{
+  "cell_name": "4G-CRA032M11-CTO",
+  "priority_tier": "P1",
+  "priority_score": 85,
+  "severity": "CRITICAL",
+  "channel": "DISCORD",
+  "dry_run": true
+}
+```
+
+| Trường dữ liệu | Kiểu dữ liệu | Ý nghĩa |
+|---|---|---|
+| cell_name | string | Tên Cell cần cảnh báo |
+| priority_tier | string | Mức ưu tiên P1/P2/P3 |
+| priority_score | number | Điểm ưu tiên |
+| severity | string | CRITICAL/WARNING/SAFE |
+| channel | string | DISCORD hoặc VIBER |
+| dry_run | boolean | Kiểm thử không gửi tin nhắn thật |
+
+Response JSON mẫu:
+
+```json
+{
+  "status": "success",
+  "dry_run": true,
+  "data": {
+    "channel": "DISCORD",
+    "status": "DRY_RUN",
+    "sent": false,
+    "payload": {
+      "embeds": [
+        {
+          "title": "VNPT NetGuard - Canh bao mang",
+          "description": "Cell: 4G-CRA032M11-CTO"
+        }
+      ]
+    }
+  }
+}
+```
+
+### 11.3. Cấu hình và nguyên tắc an toàn
+
+- DISCORD_WEBHOOK_URL được đọc từ biến môi trường.
+- ALERT_DISPATCH_ENABLED=true cho phép gửi thật.
+- Mặc định dry_run=true.
+- Không ghi Webhook URL bí mật vào source code.
+- Không trả Webhook URL trong API Response.
+- Viber là adapter chờ tích hợp Viber Bot.
+- Cần xác thực và giới hạn tần suất gửi trước khi
+  triển khai Dispatch trên môi trường công khai.
+
+### 11.4. Mã lỗi HTTP
+
+| HTTP Status | Ý nghĩa |
+|---|---|
+| 200 | Xử lý yêu cầu thành công |
+| 400 | Dữ liệu đầu vào không hợp lệ |
+| 403 | Chưa bật chức năng gửi cảnh báo thật |
+| 500 | Lỗi xử lý Backend |
+| 502 | Không thể gửi cảnh báo đến Webhook |
+
+## 12. Hợp đồng API - Gateway XAI (#2b)
+
+Phụ trách phát triển: Võ Anh Thao - Backend Developer.
+
+### 12.1. Thông tin chung
+
+- Endpoint: GET /api/analytics/xai/:cellName.
+- AI Service: POST /predict/xai-explain.
+- Timeout: 3000 ms.
+- Fallback: Giải thích rủi ro bằng công thức Node.js.
+
+### 12.2. Quy trình xử lý
+
+1. Kiểm tra tên Cell.
+2. Lấy KPI từ dữ liệu Cell hiện có.
+3. Chuẩn hóa dữ liệu theo schema AI Service.
+4. Gọi API XAI của FastAPI.
+5. Sử dụng công thức Node.js khi AI không khả dụng.
+6. Trả điểm rủi ro và tỷ trọng đóng góp của các KPI.
+
+### 12.3. Response JSON mẫu
+
+```json
+{
+  "status": "success",
+  "message": "Giải thích rủi ro AI thành công",
+  "data_source": "Fallback_XAI_Node",
+  "data": {
+    "cell_name": "4G-CRA032M11-CTO",
+    "ai_risk_score": 95,
+    "summary_vn": "Giải thích nguyên nhân rủi ro của Cell",
+    "contributions": [
+      {
+        "feature": "cssr",
+        "label_vn": "Tỷ lệ kết nối thành công (CSSR)",
+        "value": 91.2,
+        "impact_pct": 40,
+        "direction": "risk_up"
+      },
+      {
+        "feature": "service_drop_all",
+        "label_vn": "Tỷ lệ rớt kết nối (Service Drop)",
+        "value": 6.4,
+        "impact_pct": 30,
+        "direction": "risk_up"
+      },
+      {
+        "feature": "traffic_percent_hour",
+        "label_vn": "Tải lưu lượng giờ cao điểm (%)",
+        "value": 85,
+        "impact_pct": 15,
+        "direction": "risk_up"
+      },
+      {
+        "feature": "a4_rule_signals",
+        "label_vn": "Cờ bất thường A1/A4",
+        "value": 2,
+        "impact_pct": 15,
+        "direction": "risk_up"
+      }
+    ]
+  }
+}
+```
+
+Các số liệu JSON trên chỉ minh họa hợp đồng API.
+
+### 12.4. Quy tắc phản hồi
+
+- ai_risk_score nằm trong khoảng từ 0 đến 100.
+- Tổng impact_pct của các yếu tố bằng 100%.
+- direction nhận risk_up hoặc risk_down.
+- contributions được sắp xếp giảm dần theo impact_pct.
+- data_source phân biệt FastAPI và fallback Node.js.
+- Kết quả fallback là giải thích theo công thức heuristic,
+  không phải kết quả SHAP thực nghiệm.
+
+### 12.5. Mã lỗi HTTP
+
+| HTTP Status | Ý nghĩa |
+|---|---|
+| 200 | Giải thích thành công |
+| 400 | Tên Cell không hợp lệ |
+| 404 | Không tìm thấy Cell |
+| 500 | Lỗi xử lý Backend |
+
+## 13. Hợp đồng API - Giả lập What-If (#3)
+
+Phụ trách phát triển: Võ Anh Thao - Backend Developer.
+
+### 13.1. Thông tin chung
+
+- Endpoint: POST /api/simulation/what-if.
+- AI Service: POST /predict/what-if.
+- Timeout: 3000 ms.
+- Fallback: Công thức giả lập Node.js.
+- Dữ liệu dự phòng: 33 Cell của Priority Controller
+  khi PostgreSQL không khả dụng.
+
+### 13.2. Request JSON
+
+```json
+{
+  "multiplier": 3,
+  "province": "ALL"
+}
+```
+
+| Trường dữ liệu | Kiểu dữ liệu | Ràng buộc |
+|---|---|---|
+| multiplier | number | Từ 1 đến 10 |
+| province | string | Mặc định ALL |
+
+### 13.3. Công thức giả lập
+
+LoadAfter = min(250, LoadBefore * multiplier).
+
+OverloadRatio = max(0, (LoadAfter - 80) / 100).
+
+CSSRAfter = max(65, CSSRBefore - OverloadRatio * 9.5).
+
+Phân loại mức rủi ro:
+
+- HIGH: CSSRAfter dưới 95 hoặc LoadAfter từ 100.
+- MEDIUM: CSSRAfter dưới 97.5 hoặc LoadAfter từ 80,
+  nếu không thuộc mức HIGH.
+- LOW: Các trường hợp còn lại.
+
+### 13.4. Response JSON mẫu
+
+```json
+{
+  "status": "success",
+  "message": "Giả lập lưu lượng What-If thành công",
+  "data_source": "Fallback_WhatIf_Node",
+  "province": "ALL",
+  "data": {
+    "multiplier": 3,
+    "summary": {
+      "total_cells": 1,
+      "newly_degraded_count": 1,
+      "high_risk_count": 1,
+      "medium_risk_count": 0
+    },
+    "impacted_cells": [
+      {
+        "cell_name": "4G-CRA032M11-CTO",
+        "province_code": "CTO",
+        "cssr_before": 98,
+        "cssr_after": 92.775,
+        "load_before_pct": 45,
+        "load_after_pct": 135,
+        "risk_after": "HIGH"
+      }
+    ]
+  }
+}
+```
+
+Response thực tế làm tròn KPI đến hai chữ số thập phân.
+
+API chỉ giả lập trên dữ liệu đầu vào, không thay đổi
+KPI hoặc cấu hình thiết bị trong cơ sở dữ liệu.
+
+### 13.5. Mã lỗi HTTP
+
+| HTTP Status | Ý nghĩa |
+|---|---|
+| 200 | Giả lập thành công |
+| 400 | Hệ số lưu lượng hoặc tỉnh không hợp lệ |
+| 500 | Lỗi xử lý Backend |
+
+## 14. Kế hoạch kiểm thử và bàn giao Gộp Tuần 8-9
+
+### 14.1. Kiểm thử Backend
+
+Bổ sung 15 test case vào cuối test_api.js:
+
+- 7 test Auto-Scan và Webhook.
+- 4 test Gateway XAI.
+- 4 test What-If.
+
+Sử dụng Dry Run để kiểm tra Discord/Viber mà không
+gửi thông báo thật.
+
+Tái sử dụng cơ chế mock PostgreSQL để kiểm tra
+dữ liệu dự phòng và không sửa dữ liệu thực tế.
+
+Yêu cầu toàn bộ bộ kiểm thử Backend đạt 100%.
+
+### 14.2. Bàn giao cho Nguyễn Ngọc Duy
+
+Đăng ký các API mới vào server.js:
+
+- GET /api/alerts/auto-scan.
+- POST /api/alerts/dispatch.
+- GET /api/analytics/xai/:cellName.
+- POST /api/simulation/what-if.
+
+Kiểm tra cấu hình môi trường, bảo vệ endpoint gửi
+cảnh báo thật và thực hiện kiểm thử tích hợp.
+
+### 14.3. Bàn giao cho Đỗ Ngọc Lân
+
+Cập nhật các hàm gọi API tương ứng trong api.js:
+
+- getAutoScanAlerts.
+- dispatchAlert.
+- getCellXai.
+- simulateWhatIf.
+
+Tên hàm được thống nhất khi tích hợp Frontend.
+
+### 14.4. Bàn giao cho Minh Trường và Võ Ngọc Quý
+
+Sử dụng kết quả Auto-Scan để hiển thị chuông cảnh báo.
+
+Sử dụng contributions để hiển thị biểu đồ giải thích XAI.
+
+Sử dụng impacted_cells để hiển thị kết quả mô phỏng
+lưu lượng trên giao diện WebGIS.
+
+Phân biệt rõ dữ liệu thực tế, dữ liệu dự phòng và
+kết quả giả lập What-If.

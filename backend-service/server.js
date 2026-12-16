@@ -84,6 +84,19 @@ app.use('/api/priority', priorityRoutes);
 const diagnosisRoutes = require('./routes/diagnosisRoutes');
 app.use('/api/diagnosis', diagnosisRoutes);
 
+// Đăng ký route Auto-Scan và điều phối cảnh báo
+// Bàn giao: Võ Anh Thao - Tính năng #5a
+const alertRoutes = require('./routes/alertRoutes');
+app.use('/api/alerts', alertRoutes);
+
+// Đăng ký route giả lập What-If - Võ Anh Thao
+const simulationRoutes = require('./routes/simulationRoutes');
+app.use('/api/simulation', simulationRoutes);
+
+// Đăng ký Gateway XAI - Võ Anh Thao
+const { getCellXai } = require('./controllers/simulationController');
+app.get('/api/analytics/xai/:cellName', getCellXai);
+
 // ============================================================
 // 5. XỬ LÝ LỖI TOÀN CỤC (GLOBAL ERROR HANDLING)
 // ============================================================
@@ -128,6 +141,10 @@ if (require.main === module) {
         console.log(`[ROUTE] A4 Root Cause Stats API: http://localhost:${PORT}/api/stats/a4-breakdown`);
         console.log(`[ROUTE] Priority Ranking API:    http://localhost:${PORT}/api/priority/ranking`);
         console.log(`[ROUTE] Fault Diagnosis API:     http://localhost:${PORT}/api/diagnosis/SIM-01-11-SMA`);
+        console.log(`[ROUTE] Auto-Scan Alerts: http://localhost:${PORT}/api/alerts/auto-scan`);
+        console.log(`[ROUTE] Alert Dispatch: http://localhost:${PORT}/api/alerts/dispatch (POST)`);
+        console.log(`[ROUTE] XAI Explain: http://localhost:${PORT}/api/analytics/xai/4G-CRA032M11-CTO`);
+        console.log(`[ROUTE] What-If Simulation: http://localhost:${PORT}/api/simulation/what-if (POST)`);
         console.log('====================================================');
     });
 }

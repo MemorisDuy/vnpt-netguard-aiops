@@ -909,6 +909,341 @@ async function runTests() {
             'GET /api/analytics/time-to-breach/:cellName bat loi 400 khi cellName < 3 ky tu'
         );
 
+
+        // ======================================================================
+        // KIỂM THỬ AUTO-SCAN, DISCORD/VIBER, XAI VÀ WHAT-IF (GỘP TUẦN 8-9)
+        // Phụ trách: Võ Anh Thao - Backend Developer
+        // Tính năng #5a, #2b và #3
+        // ======================================================================
+
+        // Hàm gửi request kiểm thử các API mới
+        const requestThaoApi = async (
+            path,
+            method = 'GET',
+            body = null
+        ) => {
+            return sendRequest({
+                hostname: 'localhost',
+                port: TEST_PORT,
+                path,
+                method,
+                headers: {
+                    'Content-Type': 'application/json'
+                }
+            }, body);
+        };
+
+        // ======================================================================
+        // NHÓM 1: KIỂM THỬ AUTO-SCAN VÀ WEBHOOK (#5a)
+        // ======================================================================
+
+        // Test #5a.1: Quét cảnh báo toàn mạng
+        // Kỳ vọng: Chỉ trả về Cell P1 hoặc CRITICAL
+        const resAutoScan = await requestThaoApi(
+            '/api/alerts/auto-scan'
+        );
+
+        assert(
+            resAutoScan.statusCode === 200 &&
+            resAutoScan.body.status === 'success' &&
+            Array.isArray(resAutoScan.body.data) &&
+            resAutoScan.body.data.every(
+                (cell) =>
+                    cell.priority_tier === 'P1' ||
+                    cell.severity === 'CRITICAL'
+            ) &&
+            resAutoScan.body.summary?.total_alerts ===
+                resAutoScan.body.data.length,
+            'GET /api/alerts/auto-scan chi tra ve Cell P1 hoac CRITICAL'
+        );
+
+        // Test #5a.2: Quét cảnh báo theo tỉnh Cần Thơ
+        const resAutoScanCTO = await requestThaoApi(
+            '/api/alerts/auto-scan?province=CTO'
+        );
+
+        assert(
+            resAutoScanCTO.statusCode === 200 &&
+            Array.isArray(resAutoScanCTO.body.data) &&
+            resAutoScanCTO.body.data.every(
+                (cell) => cell.province_code === 'CTO'
+            ),
+            'GET /api/alerts/auto-scan loc dung tinh Can Tho'
+        );
+
+        // Dữ liệu cảnh báo giả lập phục vụ kiểm thử Webhook
+        const mockAlert = {
+            cell_name: '4G-CRA032M11-CTO',
+            priority_tier: 'P1',
+            priority_score: 85,
+            severity: 'CRITICAL',
+            channel: 'DISCORD',
+            dry_run: true
+        };
+
+        // Test #5a.3: Discord Webhook ở chế độ Dry Run
+        // Không gửi tin nhắn thật đến Discord
+        const resDiscordDryRun = await requestThaoApi(
+            '/api/alerts/dispatch',
+            'POST',
+            mockAlert
+        );
+
+        assert(
+            resDiscordDryRun.statusCode === 200 &&
+            resDiscordDryRun.body.status === 'success' &&
+            resDiscordDryRun.body.dry_run === true &&
+            resDiscordDryRun.body.data?.channel === 'DISCORD' &&
+            resDiscordDryRun.body.data?.status === 'DRY_RUN' &&
+            resDiscordDryRun.body.data?.sent === false &&
+            Array.isArray(
+                resDiscordDryRun.body.data?.payload?.embeds
+            ) &&
+            resDiscordDryRun.body.data.payload.embeds.length === 1,
+            'POST /api/alerts/dispatch tao Discord Embed an toan bang Dry Run'
+        );
+
+        // Test #5a.4: Kiểm tra adapter Viber
+        const resViberDryRun = await requestThaoApi(
+            '/api/alerts/dispatch',
+            'POST',
+            {
+                ...mockAlert,
+                channel: 'VIBER'
+            }
+        );
+
+        assert(
+            resViberDryRun.statusCode === 200 &&
+            resViberDryRun.body.data?.channel === 'VIBER' &&
+            resViberDryRun.body.data?.status === 'DRY_RUN' &&
+            resViberDryRun.body.data?.sent === false,
+            'POST /api/alerts/dispatch ho tro adapter Viber Dry Run'
+        );
+
+        // Test #5a.5: Không gửi cảnh báo mức ưu tiên thấp
+        const resLowAlert = await requestThaoApi(
+            '/api/alerts/dispatch',
+            'POST',
+            {
+                ...mockAlert,
+                priority_tier: 'P3',
+                severity: 'SAFE'
+            }
+        );
+
+        assert(
+            resLowAlert.statusCode === 400 &&
+            resLowAlert.body.status === 'error',
+            'POST /api/alerts/dispatch tu choi canh bao P3 va SAFE'
+        );
+
+        // Test #5a.6: Từ chối kênh gửi không hợp lệ
+        const resInvalidChannel = await requestThaoApi(
+            '/api/alerts/dispatch',
+            'POST',
+            {
+                ...mockAlert,
+                channel: 'INVALID'
+            }
+        );
+
+        assert(
+            resInvalidChannel.statusCode === 400 &&
+            resInvalidChannel.body.status === 'error',
+            'POST /api/alerts/dispatch bat loi kenh gui khong hop le'
+        );
+
+        // Test #5a.7: Kiểm tra kiểu dữ liệu dry_run
+        const resInvalidDryRun = await requestThaoApi(
+            '/api/alerts/dispatch',
+            'POST',
+            {
+                ...mockAlert,
+                dry_run: 'false'
+            }
+        );
+
+        assert(
+            resInvalidDryRun.statusCode === 400 &&
+            resInvalidDryRun.body.status === 'error',
+            'POST /api/alerts/dispatch tu choi dry_run khong phai boolean'
+        );
+
+        // ======================================================================
+        // NHÓM 2: KIỂM THỬ GATEWAY GIẢI THÍCH AI (#2b - XAI)
+        // ======================================================================
+
+        // Giả lập PostgreSQL ngoại tuyến để tái sử dụng
+        // bộ dữ liệu dự phòng của Priority Controller.
+        const withOfflineThaoDb = (task) =>
+            withMockedDbQuery(
+                async () => {
+                    throw new Error('DB offline - Thao test');
+                },
+                task
+            );
+
+        // Test #2b.1: Kiểm tra cấu trúc phản hồi XAI
+        const resXaiExplain = await withOfflineThaoDb(
+            () => requestThaoApi(
+                '/api/analytics/xai/4G-CRA032M11-CTO'
+            )
+        );
+
+        assert(
+            resXaiExplain.statusCode === 200 &&
+            resXaiExplain.body.status === 'success' &&
+            typeof resXaiExplain.body.data?.ai_risk_score ===
+                'number' &&
+            resXaiExplain.body.data.ai_risk_score >= 0 &&
+            resXaiExplain.body.data.ai_risk_score <= 100 &&
+            typeof resXaiExplain.body.data?.summary_vn ===
+                'string' &&
+            Array.isArray(
+                resXaiExplain.body.data?.contributions
+            ) &&
+            resXaiExplain.body.data.contributions.length === 4,
+            'GET /api/analytics/xai tra diem rui ro va 4 yeu to dong gop'
+        );
+
+        // Test #2b.2: Tổng tỷ trọng đóng góp phải bằng 100%
+        const xaiContributions =
+            resXaiExplain.body?.data?.contributions || [];
+
+        const xaiTotalImpact = xaiContributions.reduce(
+            (sum, item) => sum + Number(item.impact_pct),
+            0
+        );
+
+        assert(
+            resXaiExplain.statusCode === 200 &&
+            xaiContributions.length === 4 &&
+            Math.abs(xaiTotalImpact - 100) < 0.01 &&
+            xaiContributions.every(
+                (item) =>
+                    ['risk_up', 'risk_down'].includes(
+                        item.direction
+                    )
+            ),
+            'GET /api/analytics/xai tong ty trong dong gop bang 100 phan tram'
+        );
+
+        // Test #2b.3: Tên Cell không hợp lệ
+        const resXaiInvalid = await requestThaoApi(
+            '/api/analytics/xai/ab'
+        );
+
+        assert(
+            resXaiInvalid.statusCode === 400 &&
+            resXaiInvalid.body.status === 'error',
+            'GET /api/analytics/xai bat loi ten Cell khong hop le'
+        );
+
+        // Test #2b.4: Không tìm thấy Cell
+        const resXaiNotFound = await withOfflineThaoDb(
+            () => requestThaoApi(
+                '/api/analytics/xai/TEST-CELL-NOT-FOUND'
+            )
+        );
+
+        assert(
+            resXaiNotFound.statusCode === 404 &&
+            resXaiNotFound.body.status === 'error',
+            'GET /api/analytics/xai tra 404 khi Cell khong ton tai'
+        );
+
+        // ======================================================================
+        // NHÓM 3: KIỂM THỬ GIẢ LẬP LƯU LƯỢNG WHAT-IF (#3)
+        // ======================================================================
+
+        // Test #3.1: Giả lập lưu lượng tăng gấp 3 lần
+        // Sử dụng bộ dữ liệu dự phòng 33 Cell của nhóm
+        const resWhatIf = await withOfflineThaoDb(
+            () => requestThaoApi(
+                '/api/simulation/what-if',
+                'POST',
+                {
+                    multiplier: 3,
+                    province: 'ALL'
+                }
+            )
+        );
+
+        assert(
+            resWhatIf.statusCode === 200 &&
+            resWhatIf.body.status === 'success' &&
+            resWhatIf.body.data?.multiplier === 3 &&
+            resWhatIf.body.data?.summary?.total_cells === 33 &&
+            Array.isArray(
+                resWhatIf.body.data?.impacted_cells
+            ) &&
+            resWhatIf.body.data.impacted_cells.length === 33,
+            'POST /api/simulation/what-if gia lap x3 tren 33 Cell'
+        );
+
+        // Test #3.2: Kiểm tra giới hạn CSSR, tải và nhãn rủi ro
+        const whatIfCells =
+            resWhatIf.body?.data?.impacted_cells || [];
+
+        assert(
+            resWhatIf.statusCode === 200 &&
+            whatIfCells.length === 33 &&
+            whatIfCells.every(
+                (cell) =>
+                    Number.isFinite(cell.cssr_after) &&
+                    cell.cssr_after >= 65 &&
+                    cell.cssr_after <= 100 &&
+                    Number.isFinite(cell.load_after_pct) &&
+                    cell.load_after_pct >= 0 &&
+                    cell.load_after_pct <= 250 &&
+                    ['LOW', 'MEDIUM', 'HIGH'].includes(
+                        cell.risk_after
+                    )
+            ),
+            'POST /api/simulation/what-if tra KPI va nhan rui ro hop le'
+        );
+
+        // Test #3.3: Giả lập riêng các Cell tại Cần Thơ
+        const resWhatIfCTO = await withOfflineThaoDb(
+            () => requestThaoApi(
+                '/api/simulation/what-if',
+                'POST',
+                {
+                    multiplier: 1.5,
+                    province: 'CTO'
+                }
+            )
+        );
+
+        assert(
+            resWhatIfCTO.statusCode === 200 &&
+            Array.isArray(
+                resWhatIfCTO.body.data?.impacted_cells
+            ) &&
+            resWhatIfCTO.body.data.impacted_cells.length > 0 &&
+            resWhatIfCTO.body.data.impacted_cells.every(
+                (cell) => cell.province_code === 'CTO'
+            ),
+            'POST /api/simulation/what-if loc dung Cell Can Tho'
+        );
+
+        // Test #3.4: Từ chối hệ số lưu lượng ngoài phạm vi
+        const resWhatIfInvalid = await requestThaoApi(
+            '/api/simulation/what-if',
+            'POST',
+            {
+                multiplier: 20,
+                province: 'ALL'
+            }
+        );
+
+        assert(
+            resWhatIfInvalid.statusCode === 400 &&
+            resWhatIfInvalid.body.status === 'error',
+            'POST /api/simulation/what-if bat loi multiplier ngoai pham vi'
+        );
+    
     } catch (err) {
         console.error('[LOI TRONG QUA TRINH TEST]:', err.message);
     } finally {
