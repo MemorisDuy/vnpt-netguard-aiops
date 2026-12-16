@@ -3,9 +3,8 @@
 ## 1. Mục tiêu và Phạm vi
 
 Tài liệu này mô tả chi tiết thiết kế kỹ thuật cho **Tầng 3 (Phân tích Không gian Địa lý PostGIS)** trong hệ thống **VNPT NetGuard AIOps**, bao gồm:
-- Các truy vấn PostGIS đang vận hành: gom cụm khu vực suy giảm (`degraded-clusters`), quét Cell lân cận (`nearby-cells`), xuất GeoJSON trạm/Cell, **tính năng #6: sinh đa giác GeoJSON quạt phủ sóng 3 cánh (`GET /api/spatial/sectors`)** và **tính năng #1: cảnh báo Hiệu ứng Domino lan truyền nghẽn sóng (`GET /api/spatial/domino`) — Đã triển khai Tuần 7**.
-- Tầng cầu nối dịch vụ **Axios (`frontend-webgis/src/services/api.js`)** kèm dữ liệu dự phòng Offline (`getSectors`, `getDiagnosis`, `getPriorityRanking`, `getDominoFlow`, `getTimeToBreach`) bàn giao cho giao diện Sidebar (Minh Trường) và Bản đồ Web GIS (Võ Ngọc Quý).
-- Thiết kế kiến trúc và thuật toán không gian (chưa triển khai mã nguồn) cho tính năng nâng cao giai đoạn tiếp theo: **#9 SON San tải sang trạm hàng xóm dư tải — so sánh Trước / Sau (Tuần 8)**.
+- Các truy vấn PostGIS đang vận hành: gom cụm khu vực suy giảm (`degraded-clusters`), quét Cell lân cận (`nearby-cells`), xuất GeoJSON trạm/Cell, **tính năng #6: sinh đa giác GeoJSON quạt phủ sóng 3 cánh (`GET /api/spatial/sectors`)**, **tính năng #1: cảnh báo Hiệu ứng Domino lan truyền nghẽn sóng (`GET /api/spatial/domino`) — Đã triển khai Tuần 7** và **tính năng #9: đề xuất phương án san tải SON Before vs After (`GET /api/spatial/son-plan/:cellName`) — Đã triển khai Tuần 8**.
+- Tầng cầu nối dịch vụ **Axios (`frontend-webgis/src/services/api.js`)** kèm dữ liệu dự phòng Offline 33 Cell (`getSectors`, `getDiagnosis`, `getPriorityRanking`, `getDominoFlow`, `getTimeToBreach`, `getSonPlan`, `getAutoScanAlerts`, `dispatchAlertWebhook`, `getXaiExplain`, `runWhatIfSimulation`) bàn giao cho Nguyễn Ngọc Duy (`App.jsx`), Minh Trường (Sidebar UI) và Võ Ngọc Quý (Bản đồ Web GIS).
 
 Phạm vi dữ liệu đồng bộ trên bảng `network_cells` (lược đồ v2 trong `database/init.sql`, mô hình 1 Trạm eNodeB - 3 Cell `11, 12, 13`) gồm **33 Cell / 11 trạm eNodeB** tại 4 tỉnh/thành miền Nam: Cần Thơ (`CTO`), Bến Tre (`BTE`), An Giang (`AGG`) và TP. Hồ Chí Minh (`HCM`), bổ sung đầy đủ 5 cột vô tuyến v2: `azimuth_deg`, `beamwidth_deg` (`65` độ), `cqi_avg`, `cqi_bad_ratio` và `coverage_issue` (`COVERAGE_HOLE`, `CONGESTION`, `NONE`).
 
@@ -26,7 +25,7 @@ Phạm vi dữ liệu đồng bộ trên bảng `network_cells` (lược đồ v
 ### 2.3. Quy ước đảo trục tọa độ giữa PostGIS / GeoJSON và Leaflet
 - **Backend PostGIS và chuẩn GeoJSON (RFC 7946)**: Bắt buộc theo trục tọa độ Đề-các `(X, Y)` tương ứng `[longitude, latitude]`.
 - **Frontend React-Leaflet**: `<Circle />`, `<CircleMarker />`, `<Polygon />` và `map.flyTo()` sử dụng thứ tự địa lý `[latitude, longitude]`.
-- Toàn bộ thao tác đảo trục được tập trung tại `frontend-webgis/src/services/api.js` (`extractStationCoordinates`, `extractHeatmapCoordinates`, `extractClusterZonesForMap`, `extractSectorPolygonsForMap`, `extractDominoArrowsForMap`) để các component giao diện không lặp lại logic xử lý hình học.
+- Toàn bộ thao tác đảo trục được tập trung tại `frontend-webgis/src/services/api.js` (`extractStationCoordinates`, `extractHeatmapCoordinates`, `extractClusterZonesForMap`, `extractSectorPolygonsForMap`, `extractDominoArrowsForMap`, `extractSonOffloadArrowForMap`) để các component giao diện không lặp lại logic xử lý hình học.
 
 ---
 
@@ -36,6 +35,7 @@ Các tuyến đường không gian được đăng ký tập trung tại `backen
 
 | Phương thức và Endpoint | Hàm xử lý | Chức năng chính |
 |---|---|---|
+| `GET /api/spatial/son-plan/:cellName` (alias `/son-rebalance/:cellName`) | `getSonPlan` | Tính năng #9 (Đã triển khai Tuần 8): Dùng PostGIS `ST_DWithin` tìm hàng xóm rảnh tải (`< 50%`, trong `3000 m`), gọi `POST /predict/son-rebalance` (có fallback Node.js) trả về `before` vs `after` + `positions` và GeoJSON `LineString` |
 | `GET /api/spatial/domino` (alias `/domino-flow`) | `getDominoFlow` | Tính năng #1 (Đã triển khai Tuần 7): Phân tích hiệu ứng Domino lan truyền nghẽn sóng bằng PostGIS `ST_DWithin` + `ST_Azimuth`, tính `impact_score` (`0..1`), `predicted_load_delta_pct` và GeoJSON `LineString` nguồn -> đích (có fallback offline 33 Cell) |
 | `GET /api/spatial/sectors` (alias `/sectors-geojson`) | `getSectorsGeoJSON` | Tính năng #6: Sinh đa giác GeoJSON hình quạt 3 cánh từ tọa độ trạm, `azimuth_deg`, `beamwidth_deg` và bán kính 500 m (`ST_Project`, `ST_MakePolygon`) |
 | `GET /api/spatial/degraded-clusters` (alias `/clusters-geojson`, `/vnpt-clusters`, `/clusters`) | `getDegradedClustersGeoJSON` | Gom cụm các Cell suy giảm gần nhau thành GeoJSON Khu vực suy giảm kèm tọa độ tâm (`center_lat`, `center_lng`), bán kính (`radius_meters`) và danh sách Cell lỗi |
@@ -167,20 +167,34 @@ Tất cả lời gọi HTTP từ giao diện React tới Backend (cổng `5000`)
 | `getDominoFlow(province = 'ALL', options = {})` | `GET /api/spatial/domino` | Võ Ngọc Quý (`DominoFlowLayer.jsx`) | Giữ nguyên lỗi `400` khi sai tham số; khi tắt Backend, tự tính luồng lan truyền Domino trên bộ 33 Cell v2 (`OFFLINE_VNPT_CELLS_V2`) với cùng công thức Haversine + góc đối diện (`data_source: "Fallback_Offline_Frontend"`, `is_fallback: true`). Kèm helper `extractDominoArrowsForMap()` chuẩn hóa tọa độ `[[source_lat, source_lng], [target_lat, target_lng]]` cho Leaflet `<Polyline />` |
 | `getTimeToBreach(cellName)` | `GET /api/analytics/time-to-breach/:cellName` (dùng `encodeURIComponent`) | Minh Trường (Biểu đồ xu hướng 12h & Đồng hồ Time-to-Breach) | Giữ nguyên mã lỗi nghiệp vụ `400`, `404`, `422` khi Backend trực tuyến; khi tắt Backend hoặc lỗi kết nối/`500`, tự sinh chuỗi `series_12h` từ tập 33 Cell v2 và tính hồi quy tuyến tính (`t_plus_1h`, `t_plus_3h`, `hours_to_breach`, `breach_at`, `confidence`, `severity`, `thresholds`) đồng bộ 100% hợp đồng Backend |
 
+### 4.4. Năm hàm dịch vụ mới cho Mốc Giữa kỳ có dữ liệu dự phòng Offline 33 Cell (Tuần 8)
+
+| Tên hàm xuất (Export) | Endpoint gọi tới | Người tiếp nhận | Cơ chế Dự phòng khi tắt Backend |
+|---|---|---|---|
+| `getSonPlan(cellName, options = {})` | `GET /api/spatial/son-plan/:cellName` | Duy (`App.jsx`), Trường (Thẻ Before vs After), Quý (Mũi tên SON trên bản đồ) | Quét hàng xóm rảnh tải (`< 50%`, `<= 3000 m`) bằng Haversine trên tập 33 Cell + 4 cặp kịch bản giữa kỳ (`OFFLINE_SON_MIDTERM_OVERRIDES`), chạy thuật toán tối ưu khớp `son_optimizer.py`, trả `before`, `after`, `improvement`, `radio_action`, `positions` và `geojson`. Kèm helper `extractSonOffloadArrowForMap()` |
+| `getAutoScanAlerts(params = {})` | `GET /api/alerts/auto-scan` | Duy (`App.jsx`), Trường (Chuông cảnh báo NOC #5a) | Quét toàn bộ 33 Cell chọn các Cell khẩn `P1 / CRITICAL` (gồm nhóm `SIM-02-11-CTO`, `SIM-04-12-BTE`, `SIM-06-12-AGG`), trả `alerts`, `data`, `total_alerts`, `unread_count`, `summary` và link GPS Google Maps |
+| `dispatchAlertWebhook(payload)` | `POST /api/alerts/dispatch` | Duy (`App.jsx`), Trường (Nút bắn cảnh báo Discord / Viber) | Kiểm tra hợp lệ `cell_name` / `message`; khi tắt Backend hoặc chưa cấu hình Webhook trả xác nhận cục bộ kèm `ticket_code`, `channel`, `delivery_status: "SKIPPED_NO_WEBHOOK"` và `google_maps_url` |
+| `getXaiExplain(cellName)` | `GET /api/analytics/xai/:cellName` | Duy (`App.jsx`), Trường (Biểu đồ cột ngang XAI #2b) | Chạy thuật toán giải thích khớp 100% `ai-service/xai_explainer.py` trên tập 33 Cell, trả `ai_risk_score`, `summary_vn` và 4 đặc trưng `contributions` có tổng `impact_pct = 100.0%` kèm `direction` (`risk_up` / `risk_down`) |
+| `runWhatIfSimulation({ multiplier, province })` | `POST /api/analytics/what-if` | Duy (`App.jsx`), Trường (Bảng What-If Lễ Tết #3), Quý (Tô màu bản đồ) | Kiểm tra `multiplier` trong `[1.0, 10.0]`; khi tắt Backend chạy mô phỏng đột biến lưu lượng khớp `ai-service/what_if_simulator.py` trên 33 Cell trả `multiplier`, `province`, `summary` (`newly_degraded_count`, `high_risk_count`, `medium_risk_count`) và mảng `impacted_cells` |
+
 ---
 
-## 5. Bàn giao Tích hợp Đợt 3 và Kiểm thử Xác nhận Tuần 6 - Tuần 7
+## 5. Bàn giao Tích hợp và Kiểm thử Xác nhận Tuần 6 - Tuần 8
 
-### 5.1. Hướng dẫn tiếp nhận cho Đợt 3
-1. **Võ Ngọc Quý (`frontend-webgis/src/components/Map/SectorFanLayer.jsx`, `DominoFlowLayer.jsx` và `MapContainer.jsx`)**:
-   - **Quạt phủ sóng (#6)**: Import `getSectors` và `extractSectorPolygonsForMap` từ `../../services/api`. Gọi `const res = await getSectors(selectedProvince)` để vẽ `<Polygon positions={sector.positions} />` phân biệt `COVERAGE_HOLE` (tím `#7c3aed`), `CONGESTION` (vàng cam `#f59e0b`) và ổn định (xanh `#22c55e`).
-   - **Mũi tên Domino (#1 - Tuần 7)**: Import `getDominoFlow` và `extractDominoArrowsForMap` từ `../../services/api`. Gọi `const res = await getDominoFlow(selectedProvince)` (mặc định `radius=3000`), lấy danh sách cung nối qua `extractDominoArrowsForMap(res)` để vẽ `<Polyline positions={arrow.positions} />` kèm mũi tên hướng `source -> target`, mã hóa màu theo `impact_color` (`#ff3b5c` khi `impact_score >= 0.75`, `#f59e0b` khi `0.40 <= impact_score < 0.75`) và Tooltip hiển thị `distance_m`, `azimuth_diff_deg`, `impact_score`, `predicted_load_delta_pct`.
-2. **Minh Trường (`frontend-webgis/src/components/Sidebar.jsx` và `App.jsx`)**:
-   - **Bảng Ưu tiên (#4) & Chẩn đoán (#8)**: Import `getPriorityRanking` và `getDiagnosis` từ `../services/api`.
-   - **Biểu đồ 12h & Time-to-Breach (#7 - Tuần 7)**: Import `getTimeToBreach` từ `../services/api`. Khi kỹ sư chọn một Cell trên Sidebar hoặc Bản đồ, gọi `const ttb = await getTimeToBreach(cell.cell_name)` để vẽ biểu đồ đường Recharts từ `ttb.data.series_12h`, điểm dự báo `ttb.data.t_plus_1h`, `ttb.data.t_plus_3h`, đường ngưỡng `ttb.data.thresholds` và đồng hồ đếm ngược theo `ttb.data.hours_to_breach`, `ttb.data.severity` (`CRITICAL` / `WARNING` / `SAFE`).
+### 5.1. Hướng dẫn tiếp nhận cho Nguyễn Ngọc Duy, Minh Trường và Võ Ngọc Quý
+1. **Nguyễn Ngọc Duy (`frontend-webgis/src/App.jsx` & Backend Gateway)**:
+   - Import 5 hàm mới từ `./services/api`: `getSonPlan`, `getAutoScanAlerts`, `dispatchAlertWebhook`, `getXaiExplain`, `runWhatIfSimulation`.
+   - Nối state điều phối tập trung cho Chuông cảnh báo tự động (`getAutoScanAlerts` theo chu kỳ + `dispatchAlertWebhook` khi kỹ sư bấm gửi Discord/Viber), Panel SON (`getSonPlan`), Panel XAI (`getXaiExplain`) và kịch bản What-If (`runWhatIfSimulation`).
+2. **Võ Ngọc Quý (`frontend-webgis/src/components/Map/SectorFanLayer.jsx`, `DominoFlowLayer.jsx` và `MapContainer.jsx`)**:
+   - **Quạt phủ sóng (#6)**: Import `getSectors` và `extractSectorPolygonsForMap` từ `../../services/api`.
+   - **Mũi tên Domino (#1 - Tuần 7)**: Import `getDominoFlow` và `extractDominoArrowsForMap` từ `../../services/api`.
+   - **Mũi tên San tải SON (#9 - Tuần 8)**: Import `getSonPlan` và `extractSonOffloadArrowForMap` từ `../../services/api`; dùng `positions: [[srcLat, srcLng], [tgtLat, tgtLng]]` vẽ đường san tải xanh lá từ Cell nghẽn sang Cell rảnh tải kèm Tooltip hiển thị `offload_pct`, `transfer_gb` và `before -> after`.
+3. **Minh Trường (`frontend-webgis/src/components/Sidebar.jsx`)**:
+   - **Ưu tiên (#4), Chẩn đoán (#8), Time-to-Breach (#7)**: Tiếp tục dùng `getPriorityRanking`, `getDiagnosis`, `getTimeToBreach`.
+   - **SON (#9), XAI (#2b), What-If (#3) & Chuông cảnh báo (#5a - Tuần 8)**: Hiển thị thẻ so sánh Before vs After từ `getSonPlan(cellName)`, biểu đồ cột ngang Recharts từ `getXaiExplain(cellName)`, kịch bản đột biến `x1.5 / x3 / x5` từ `runWhatIfSimulation({ multiplier, province })` và danh sách cảnh báo P1 từ `getAutoScanAlerts()` kèm nút gửi cảnh báo `dispatchAlertWebhook()`.
 
 ### 5.2. Kiểm thử tự động trong `backend-service/test_api.js`
-Toàn bộ **40/40 ca kiểm thử Backend** đều PASS 100%, trong đó mục spatial gồm:
+Toàn bộ **45/45 ca kiểm thử Backend** đều PASS 100%, trong đó mục spatial gồm:
 - **Kiểm thử Quạt phủ sóng (#6)**:
   - `GET /api/spatial/sectors` trả HTTP 200, GeoJSON `FeatureCollection` gồm 33 đa giác `Polygon` khép kín (`ring[0]` trùng `ring[last]`) và đủ 5 thuộc tính `cell_name`, `azimuth_deg`, `a1_rule_group`, `cqi_bad_ratio`, `coverage_issue`.
   - `GET /api/spatial/sectors?province=CTO` lọc đúng 9 Cell Cần Thơ kèm nhãn `COVERAGE_HOLE`; `province=BTE&coverage_issue=CONGESTION` lọc đúng 3 Cell nghẽn tải Bến Tre.
@@ -190,6 +204,11 @@ Toàn bộ **40/40 ca kiểm thử Backend** đều PASS 100%, trong đó mục 
   - `GET /api/spatial/domino?province=HCM&radius=3000` phát hiện đúng luồng Domino mức `HIGH` (`impact_score = 0.8074`, `#ff3b5c`) từ `SIM-07-12-HCM` sang `SIM-08-13-HCM`.
   - `GET /api/spatial/domino?province=CTO&radius=3000` lọc đúng 2 luồng Domino đối diện giữa `SIM-01-11-SMA` và `SIM-02-12-CTO`.
   - Bắt lỗi HTTP 400 khi `radius <= 0`, `max_angle_diff > 180` hoặc `min_impact > 1`.
+- **Kiểm thử SON San tải Before vs After (#9 - Tuần 8)**:
+  - `GET /api/spatial/son-plan/SIM-08-12-HCM` đề xuất đúng hàng xóm rảnh tải `SIM-07-13-HCM`, `offload_pct` trong `[10, 30]`, `after.source_load_pct < before.source_load_pct`, `after.source_cssr > before.source_cssr`, `after.target_load_pct <= 75`, kèm `positions` 2 điểm và `geojson` `LineString`.
+  - `GET /api/spatial/son-plan/SIM-02-12-CTO?radius=3000&max_load=50` tìm đúng `SIM-01-13-SMA` (tải `< 50%`, khoảng cách `<= 3000 m`).
+  - `GET /api/spatial/son-plan/4G-CRA032M11-CTO?radius=3000` xử lý an toàn khi không có hàng xóm khác trạm trong `3000 m` (`recommended_target_cell: null`, `offload_pct: 0`, `positions: []`, `before === after`).
+  - Bắt lỗi HTTP `404` khi không tìm thấy Cell và HTTP `400` khi `cellName`, `radius` hoặc `max_load` không hợp lệ.
 
 ---
 
@@ -474,58 +493,171 @@ flowchart LR
 
 ---
 
-## 7. Thiết kế Tính năng #9: SON San tải sang Trạm Hàng xóm Dư tải — So sánh Trước / Sau (Kế hoạch Tuần 8 - Chưa triển khai mã nguồn)
+## 7. Tính năng #9: SON San tải sang Trạm Hàng xóm Rảnh tải — So sánh Trước / Sau (Đã triển khai Tuần 8)
 
-### 7.1. Bài toán nghiệp vụ
-Khi một Cell nguồn `A` bị nghẽn tải (`CONGESTION` hoặc `A1_rule_kt`, với `traffic_percent_hour >= 120%` và `user_dl_avg_thput` suy giảm mạnh trong khi vùng phủ sóng không bị lõm vật lý), kỹ sư tối ưu vô tuyến cần phương án **SON Load-Balancing (San tải tự động)**: xác định Cell hàng xóm `B` còn dư dung lượng gần nhất, đề xuất tỷ lệ chuyển tải và mô phỏng định lượng các chỉ số mạng **Trước khi san tải (Before)** so với **Sau khi san tải (After)** trước khi áp dụng cấu hình CIO (Cell Individual Offset) hoặc góc cụp anten (Electrical Tilt).
+- **Trạng thái**: **Đã triển khai Tuần 8** trên nhánh `feature/lan-son-and-midterm-apijs`.
+- **Endpoint chính thức**: `GET /api/spatial/son-plan/:cellName?radius=3000&max_load=50` (alias `GET /api/spatial/son-rebalance/:cellName`).
+- **Tệp triển khai**: `backend-service/controllers/spatialController.js` (`getSonPlan`, `computeSonRebalanceFallback`), `backend-service/routes/spatialRoutes.js`, `frontend-webgis/src/services/api.js` (`getSonPlan`, `extractSonOffloadArrowForMap`), `backend-service/test_api.js`.
 
-### 7.2. Tiêu chí truy vấn ứng viên hàng xóm dư tải bằng PostGIS
-Sử dụng `ST_DWithin(a.geom::geography, b.geom::geography, 2500)` kết hợp lọc trạng thái vận hành và chất lượng sóng trên bảng `network_cells`:
-1. **Phạm vi không gian**: `b.cell_name <> a.cell_name`, nằm trong bán kính `<= 2.500 m`; ưu tiên cao hơn cho các Cell có vùng quạt giao cắt (`ST_Intersects(sector_A, sector_B)`) hoặc hướng quạt chồng biên với `A`.
-2. **Điều kiện trạng thái ổn định**: `b.is_anomaly = FALSE`, `b.a1_rule_group = 'NORMAL'`, `b.coverage_issue = 'NONE'`.
-3. **Điều kiện còn dư tải (Spare Capacity)**:
-   - `b.traffic_percent_hour <= 110.0` (chưa quá tải so với đường cơ sở 12 tuần).
-   - `b.traffic_gb < 8.0` GB/giờ (còn khoảng trống dung lượng so với ngưỡng bão hòa tham chiếu `10.0` GB/giờ).
-   - `b.cqi_avg >= 10.0` và `b.cqi_bad_ratio < 15.0` (chất lượng kênh vô tuyến tốt, bảo đảm thuê bao chuyển sang không bị rớt).
-   - `b.user_dl_avg_thput >= 35.0` Mbps.
-4. **Công thức chấm điểm ứng viên (`headroom_score`, thang `0..100`)**:
-   - `spare_traffic_ratio = MAX(0, (10.0 - b.traffic_gb) / 10.0)` (trọng số `40%`).
-   - `cqi_quality_factor = MIN(1, b.cqi_avg / 15.0)` (trọng số `25%`).
-   - `distance_factor = MAX(0, 1 - distance_meters / 2500.0)` (trọng số `20%`).
-   - `overlap_bonus = 15` nếu hai đa giác quạt phủ sóng giao nhau hoặc đối biên, ngược lại `5` (trọng số `15%`).
+### 7.1. Bài toán nghiệp vụ và 4 cặp kịch bản giữa kỳ
+Khi một Cell nguồn `A` bị nghẽn tải (`CONGESTION` hoặc tải giờ cao điểm cao khiến `CSSR` sụt giảm và `Service Drop` tăng), kỹ sư tối ưu vô tuyến cần phương án **SON Load-Balancing**: dùng PostGIS tìm các Cell hàng xóm khác trạm còn rảnh tải (`traffic_percent_hour < 50%`, `cssr >= 95%`, trạng thái `NORMAL`) trong bán kính `3.000 m`, chuyển danh sách ứng viên sang AI Service (`POST /predict/son-rebalance` do Lương Tâm Như triển khai) để tối ưu tỷ lệ chuyển tải (`10% - 30%`, giữ tải Cell đích sau san tải `<= 75%`) và hiển thị bảng so sánh định lượng **Before vs After** cùng mũi tên san tải trên bản đồ Web GIS.
 
-### 7.3. Mô hình mô phỏng định lượng Trước / Sau (Before vs After SON Offload)
-Giả sử Cell nguồn `A` đang gánh lưu lượng `T_A` (GB/h) với `traffic_percent_hour = P_A`, cần san tải một phần `delta_T = T_A * offload_ratio` sang ứng viên tốt nhất `B` (hoặc chia tỷ lệ theo `headroom_score` cho tối đa 2 ứng viên `B1, B2`), trong đó:
-- `offload_ratio` mặc định trong khoảng `15% .. 30%`, giới hạn bởi **ngưỡng an toàn (Guardrail)**:
-  - Lưu lượng sau san tải của `B` không vượt quá `8.5` GB/h và `traffic_percent_hour_after(B) <= 115%`.
-  - `cssr_after(B) >= 97.0%` và `service_drop_all_after(B) <= 2.0%`.
-- **Ước lượng tham số vô tuyến đề xuất**:
-  - `offload_ratio` từ `15% - 20%`: Tăng CIO chuyển giao sang `B` thêm `+2 dB` và tăng góc cụp điện (downtilt) của `A` thêm `+1` độ.
-  - `offload_ratio` từ `21% - 30%`: Tăng CIO sang `B` thêm `+3 dB` đến `+4 dB` và điều chỉnh downtilt của `A` thêm `+2` độ.
+Bốn cặp kịch bản kiểm thử giữa kỳ đồng bộ theo `docs/design/02_data_etl_design.md`:
+- Cần Thơ (`CTO`): `SIM-02-12-CTO` -> `SIM-01-13-SMA` (tải `16.72%`, cách `~992 m`).
+- Bến Tre (`BTE`): `SIM-04-12-BTE` -> `SIM-03-13-SMB` (tải `16.96%`, cách `~1.016 m`).
+- An Giang (`AGG`): `SIM-06-12-AGG` -> `SIM-05-13-AGG` (tải `17.45%`, cách `~1.016 m`).
+- TP. Hồ Chí Minh (`HCM`): `SIM-08-12-HCM` -> `SIM-07-13-HCM` (tải `18.03%`, cách `~1.015 m`).
 
-#### Bảng so sánh Trước / Sau dự kiến (Minh họa kịch bản nghẽn `SIM-07-12-HCM` -> san tải `25%` sang `SIM-08-13-HCM`)
+### 7.2. Truy vấn PostGIS tìm hàng xóm rảnh tải (`ST_DWithin`)
+```sql
+WITH src AS (
+    SELECT
+        c.cell_name,
+        c.node_name,
+        COALESCE(c.geom, ST_SetSRID(ST_MakePoint(c.longitude, c.latitude), 4326)) AS src_geom
+    FROM network_cells c
+    WHERE UPPER(c.cell_name) = UPPER($1)
+    LIMIT 1
+)
+SELECT
+    b.id, b.node_name, b.cell_name, b.province,
+    COALESCE(NULLIF(b.province_code, ''), RIGHT(b.cell_name, 3)) AS province_code,
+    b.latitude, b.longitude, b.cssr, b.service_drop_all,
+    b.traffic_gb, b.traffic_percent_hour,
+    ROUND(
+        ST_Distance(
+            src.src_geom::geography,
+            COALESCE(b.geom, ST_SetSRID(ST_MakePoint(b.longitude, b.latitude), 4326))::geography
+        )::numeric,
+        1
+    ) AS distance_m,
+    ST_AsGeoJSON(
+        ST_MakeLine(
+            src.src_geom,
+            COALESCE(b.geom, ST_SetSRID(ST_MakePoint(b.longitude, b.latitude), 4326))
+        )
+    )::json AS geometry
+FROM src
+JOIN network_cells b
+  ON UPPER(b.cell_name) <> UPPER(src.cell_name)
+ AND UPPER(b.node_name) <> UPPER(src.node_name)
+ AND ST_DWithin(
+         src.src_geom::geography,
+         COALESCE(b.geom, ST_SetSRID(ST_MakePoint(b.longitude, b.latitude), 4326))::geography,
+         $2
+     )
+ AND ST_Distance(
+         src.src_geom::geography,
+         COALESCE(b.geom, ST_SetSRID(ST_MakePoint(b.longitude, b.latitude), 4326))::geography
+     ) > 0
+WHERE COALESCE(b.is_anomaly, FALSE) = FALSE
+  AND UPPER(COALESCE(b.a1_rule_group, 'NORMAL')) = 'NORMAL'
+  AND UPPER(COALESCE(b.coverage_issue, 'NONE')) = 'NONE'
+  AND COALESCE(b.cssr, 0) >= 95.0
+  AND COALESCE(b.traffic_percent_hour, 100.0) < $3
+ORDER BY COALESCE(b.traffic_percent_hour, 100.0) ASC, distance_m ASC
+LIMIT $4;
+```
 
-| Chỉ số đánh giá | Cell nguồn `A` (Trước) | Cell nguồn `A` (Sau SON) | Cell hàng xóm `B` (Trước) | Cell hàng xóm `B` (Sau SON) |
-|---|---|---|---|---|
-| Lưu lượng `traffic_gb` (GB/h) | `9.20` | `6.90` (`-25.0%`) | `5.90` | `8.20` (`+2.30 GB`) |
-| Tỷ lệ tải giờ `traffic_percent_hour` (%) | `510.0%` | `382.5%` | `98.0%` | `112.4%` (trong ngưỡng an toàn `<= 115%`) |
-| Thông lượng người dùng `user_dl_avg_thput` (Mbps) | `15.0` | `23.5` (`+56.7%`) | `52.4` | `44.8` (vẫn đạt chuẩn tốt) |
-| Tỷ lệ thiết lập cuộc gọi `cssr` (%) | `97.4%` | `98.8%` | `99.7%` | `99.1%` |
-| Tỷ lệ rớt dịch vụ `service_drop_all` (%) | `1.9%` | `0.9%` | `0.3%` | `0.6%` |
-| Nhãn vùng phủ `coverage_issue` | `CONGESTION` | `NONE` (giảm nghẽn) | `NONE` | `NONE` |
+### 7.3. Luồng tích hợp AI Service và Dự phòng Node.js
+1. **Tham số truy vấn (`GET /api/spatial/son-plan/:cellName`)**:
+   - `cellName` (path, bắt buộc): `3..60` ký tự chữ, số, `-`, `_` (trả HTTP `400` nếu sai định dạng, HTTP `404` nếu không tồn tại).
+   - `radius` (query, mặc định `3000` m, phạm vi `(0, 50000]`).
+   - `max_load` (query, mặc định `50`%, phạm vi `(0, 100]`).
+   - `limit` (query, mặc định `10`, phạm vi `1..50`).
+2. **Gọi AI Service (`POST /predict/son-rebalance`)**:
+   - Giới hạn thời gian chờ `3.000 ms` qua `AbortController`, chuẩn hóa `traffic_percent_hour` về đoạn `[0, 300]` khớp lược đồ Pydantic `SonRebalanceInput`.
+   - Khi `ai-service` trực tuyến, trả `ai_source: "VNPT_AI_SON_FastAPI"`.
+   - Khi `ai-service` ngoại tuyến hoặc quá thời gian chờ, tự chạy `computeSonRebalanceFallback()` trên Node.js (`ai_source: "Fallback_SON_Optimizer_Node"`) với cùng công thức chấm điểm `(100 - cand_load) * 0.6 + cand_cssr * 0.25 - (cand_dist / 3000) * 15` và giới hạn an toàn tải Cell đích `<= 75%`.
+3. **Thông số vô tuyến khuyến nghị (`radio_action`)**:
+   - Nếu `offload_pct <= 20%`: Tăng CIO `+2 dB`, tăng downtilt `+1` độ.
+   - Nếu `offload_pct > 20%`: Tăng CIO `+3 dB`, tăng downtilt `+2` độ; gắn cờ `guardrail_passed: after.target_load_pct <= 75`.
 
-### 7.4. Phác thảo Hợp đồng API dự kiến (Tuần 8)
-- **Endpoint dự kiến**: `POST /api/spatial/son-offload-plan` (hoặc `GET /api/spatial/son-candidates/:cellName?radius=2500&offload_ratio=0.25`).
-- **Phản hồi chuẩn**:
-  - `source_cell`: Trạng thái trước và sau san tải (`before`, `after`, `improvement_summary`).
-  - `recommended_neighbors`: Mảng tối đa 3 ứng viên hàng xóm dư tải xếp theo `headroom_score` giảm dần, mỗi ứng viên gồm `distance_meters`, `headroom_score`, `allocated_offload_gb`, `before`, `after`, `radio_action` (gợi ý CIO / Electrical Tilt) và `guardrail_passed: true`.
-  - `geojson`: `FeatureCollection` gồm đa giác quạt của Cell nguồn, đa giác quạt các Cell tiếp nhận và đường `LineString` biểu diễn luồng chuyển tải để lớp Web GIS hiển thị trực tiếp ở chế độ So sánh Trước / Sau.
+### 7.4. Response mẫu (`GET /api/spatial/son-plan/SIM-08-12-HCM`)
+
+```json
+{
+  "status": "success",
+  "message": "Lập phương án san tải SON cho Cell SIM-08-12-HCM sang SIM-07-13-HCM thành công",
+  "data_source": "PostgreSQL_PostGIS",
+  "ai_source": "VNPT_AI_SON_FastAPI",
+  "son_params": {
+    "algorithm": "PostGIS ST_DWithin + AI SON Rebalance Optimizer",
+    "radius_meters": 3000,
+    "max_neighbor_load_pct": 50
+  },
+  "positions": [
+    [10.782, 106.707],
+    [10.776, 106.7]
+  ],
+  "data": {
+    "cell_name": "SIM-08-12-HCM",
+    "recommended_target_cell": "SIM-07-13-HCM",
+    "offload_pct": 30,
+    "transfer_gb": 3.75,
+    "reason_vn": "Đề xuất chuyển 30% lưu lượng (3.75 GB) từ SIM-08-12-HCM sang hàng xóm rảnh tải SIM-07-13-HCM (cách 1015 m, tải 18%).",
+    "radio_action": {
+      "cio_offset_db": 3,
+      "electrical_tilt_delta_deg": 2,
+      "guardrail_passed": true
+    },
+    "before": {
+      "source_load_pct": 142.84,
+      "target_load_pct": 18.03,
+      "source_cssr": 94.8,
+      "source_drop": 3.2
+    },
+    "after": {
+      "source_load_pct": 99.99,
+      "target_load_pct": 27.97,
+      "source_cssr": 98.4,
+      "source_drop": 2.4
+    },
+    "improvement": {
+      "source_load_delta_pct": -42.85,
+      "source_cssr_delta": 3.6,
+      "source_drop_delta": -0.8,
+      "target_load_delta_pct": 9.94
+    },
+    "positions": [
+      [10.782, 106.707],
+      [10.776, 106.7]
+    ],
+    "distance_m": 1014.8,
+    "candidates_count": 1,
+    "geojson": {
+      "type": "FeatureCollection",
+      "features": [
+        {
+          "type": "Feature",
+          "id": "SON__SIM-08-12-HCM__TO__SIM-07-13-HCM",
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [
+              [106.707, 10.782],
+              [106.7, 10.776]
+            ]
+          },
+          "properties": {
+            "source_cell": "SIM-08-12-HCM",
+            "target_cell": "SIM-07-13-HCM",
+            "distance_m": 1014.8,
+            "offload_pct": 30,
+            "transfer_gb": 3.75
+          }
+        }
+      ]
+    }
+  }
+}
+```
 
 ```mermaid
 flowchart TD
-    IN["Chọn Cell nghẽn tải A (CONGESTION / A1_rule_kt)"] --> SCAN["Quét hàng xóm trong 2.500 m bằng PostGIS ST_DWithin"]
-    SCAN --> FILTER["Lọc ứng viên: NORMAL, coverage_issue = NONE, CQI >= 10, tải <= 110%"]
-    FILTER --> RANK["Chấm điểm headroom_score theo dư tải + CQI + khoảng cách + giao phủ quạt"]
-    RANK --> SIM["Mô phỏng chia tải 15% - 30% và kiểm tra Guardrail an toàn của Cell B"]
-    SIM --> DIFF["Xuất bảng so sánh Trước / Sau (CSSR, Drop, Throughput, Traffic) + GeoJSON luồng san tải"]
+    IN["GET /api/spatial/son-plan/:cellName"] --> SCAN["Quét hàng xóm khác trạm trong 3.000 m bằng PostGIS ST_DWithin"]
+    SCAN --> FILTER["Lọc ứng viên rảnh tải: NORMAL, coverage_issue = NONE, CSSR >= 95%, tải < 50%"]
+    FILTER --> AI["Gọi AI Service POST /predict/son-rebalance (timeout 3s)"]
+    AI -->|Trực tuyến| OUT["Xuất Before vs After + radio_action + positions + GeoJSON LineString"]
+    AI -->|Ngoại tuyến| FB["Chạy computeSonRebalanceFallback trên Node.js (guardrail <= 75%)"]
+    FB --> OUT
 ```
