@@ -2066,6 +2066,848 @@ export const getTimeToBreach = async (cellNameOrObj) => {
 export const fetchTimeToBreach = getTimeToBreach;
 
 /**
+ * ------------------------------------------------------------------------------
+ * 19. TÍNH NĂNG #9 (TUẦN 8): PHƯƠNG ÁN SAN TẢI SON BEFORE VS AFTER (DUY, TRƯỜNG, QUÝ)
+ * ------------------------------------------------------------------------------
+ * Gọi API: GET /api/spatial/son-plan/:cellName?radius=3000&max_load=50
+ * Tự động chuyển sang bộ tối ưu SON dự phòng 33 Cell khi tắt Backend.
+ */
+const OFFLINE_SON_MIDTERM_OVERRIDES = {
+    'SIM-01-13-SMA': { traffic_percent_hour: 16.72, cssr: 99.4, service_drop_all: 0.4, traffic_gb: 3.6, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-02-13-CTO': { traffic_percent_hour: 34.0, cssr: 99.6, service_drop_all: 0.3, traffic_gb: 3.8, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-03-13-SMB': { traffic_percent_hour: 16.96, cssr: 99.5, service_drop_all: 0.4, traffic_gb: 3.2, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-04-12-BTE': { traffic_percent_hour: 142.86, cssr: 95.18, service_drop_all: 2.6, traffic_gb: 11.2, is_anomaly: true, a1_rule_group: 'A1_rule_kt', coverage_issue: 'CONGESTION' },
+    'SIM-04-13-BTE': { traffic_percent_hour: 29.5, cssr: 99.7, service_drop_all: 0.2, traffic_gb: 2.9, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-05-13-AGG': { traffic_percent_hour: 17.45, cssr: 99.4, service_drop_all: 0.4, traffic_gb: 2.7, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-06-13-AGG': { traffic_percent_hour: 31.0, cssr: 99.6, service_drop_all: 0.3, traffic_gb: 3.0, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-07-13-HCM': { traffic_percent_hour: 18.03, cssr: 99.5, service_drop_all: 0.4, traffic_gb: 6.8, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' },
+    'SIM-08-12-HCM': { traffic_percent_hour: 142.84, cssr: 94.8, service_drop_all: 3.2, traffic_gb: 12.5, is_anomaly: true, a1_rule_group: 'A1_rule_kt', coverage_issue: 'CONGESTION' },
+    'SIM-08-13-HCM': { traffic_percent_hour: 32.0, cssr: 99.7, service_drop_all: 0.3, traffic_gb: 5.9, is_anomaly: false, a1_rule_group: 'NORMAL', coverage_issue: 'NONE' }
+};
+
+const computeOfflineSonRebalance = (sourceCell, candidates = []) => {
+    const srcName = String(sourceCell.cell_name || '').trim();
+    const srcCssr = Math.max(0, Math.min(100, Number(sourceCell.cssr) || 95.0));
+    const srcDrop = Math.max(0, Math.min(100, Number(sourceCell.service_drop_all) || 3.0));
+    const srcTrafficGb = Math.max(0.1, Number(sourceCell.traffic_gb) || 12.0);
+    const srcLoad = Math.max(0, Math.min(300, Number(sourceCell.traffic_percent_hour) || 85.0));
+
+    const scored = [];
+    (candidates || []).forEach((cand) => {
+        const candName = String(cand.cell_name || '').trim();
+        if (!candName || candName.toUpperCase() === srcName.toUpperCase()) return;
+        const candLoad = Math.max(0, Math.min(300, Number(cand.traffic_percent_hour) || 100.0));
+        const candCssr = Math.max(0, Math.min(100, Number(cand.cssr) || 98.0));
+        const candDist = Math.max(1.0, Number(cand.distance_m) || 1500.0);
+        if (candLoad >= 75.0 || candCssr < 95.0) return;
+        const score = (100.0 - candLoad) * 0.6 + candCssr * 0.25 - (candDist / 3000.0) * 15.0;
+        scored.push({ score, cand });
+    });
+
+    if (scored.length === 0) {
+        const before = {
+            source_load_pct: Number(srcLoad.toFixed(2)),
+            target_load_pct: 0.0,
+            source_cssr: Number(srcCssr.toFixed(2)),
+            source_drop: Number(srcDrop.toFixed(2))
+        };
+        return {
+            recommended_target_cell: null,
+            offload_pct: 0.0,
+            transfer_gb: 0.0,
+            reason_vn:
+                'Không tìm thấy Cell hàng xóm rảnh tải phù hợp trong bán kính quét (yêu cầu tải < 50% và CSSR >= 95%).',
+            before,
+            after: { ...before }
+        };
+    }
+
+    scored.sort((a, b) => b.score - a.score);
+    const best = scored[0].cand;
+    const tgtName = String(best.cell_name).trim();
+    const tgtLoad = Math.max(0, Math.min(300, Number(best.traffic_percent_hour) || 30.0));
+    const tgtTrafficGb = Math.max(0.5, Number(best.traffic_gb) || 8.0);
+    const tgtDist = Number(best.distance_m) || 1200.0;
+
+    const maxSafeTargetGainGb = Math.max(
+        0.5,
+        tgtTrafficGb * Math.max(0.05, (75.0 - tgtLoad) / Math.max(1.0, tgtLoad))
+    );
+    const maxSafeOffloadPct = (maxSafeTargetGainGb / srcTrafficGb) * 100.0;
+    const desiredOffloadPct = Math.min(30.0, Math.max(10.0, (srcLoad - 65.0) * 0.6));
+    const offloadPct = Number(
+        Math.max(10.0, Math.min(30.0, desiredOffloadPct, maxSafeOffloadPct)).toFixed(1)
+    );
+
+    const transferGb = Number((srcTrafficGb * (offloadPct / 100.0)).toFixed(2));
+    const srcLoadAfter = Number(Math.max(10.0, srcLoad * (1.0 - offloadPct / 100.0)).toFixed(2));
+    const tgtLoadAfter = Number(
+        Math.min(75.0, tgtLoad * (1.0 + transferGb / tgtTrafficGb)).toFixed(2)
+    );
+    const srcCssrAfter = Number(Math.min(99.9, srcCssr + (offloadPct / 100.0) * 12.0).toFixed(2));
+    const srcDropAfter = Number(Math.max(0.2, srcDrop * (1.0 - offloadPct / 120.0)).toFixed(2));
+
+    return {
+        recommended_target_cell: tgtName,
+        offload_pct: offloadPct,
+        transfer_gb: transferGb,
+        reason_vn: `Đề xuất chuyển ${offloadPct}% lưu lượng (${transferGb} GB) từ ${srcName} sang hàng xóm rảnh tải ${tgtName} (cách ${Math.round(tgtDist)} m, tải ${Number(tgtLoad.toFixed(1))}%).`,
+        before: {
+            source_load_pct: Number(srcLoad.toFixed(2)),
+            target_load_pct: Number(tgtLoad.toFixed(2)),
+            source_cssr: Number(srcCssr.toFixed(2)),
+            source_drop: Number(srcDrop.toFixed(2))
+        },
+        after: {
+            source_load_pct: srcLoadAfter,
+            target_load_pct: tgtLoadAfter,
+            source_cssr: srcCssrAfter,
+            source_drop: srcDropAfter
+        }
+    };
+};
+
+const buildOfflineSonPlanResponse = (cellName, queryParams = {}) => {
+    const trimmed = String(cellName || '').trim();
+    const radiusMeters =
+        Number(queryParams.radius) > 0 && Number(queryParams.radius) <= 50000
+            ? Number(queryParams.radius)
+            : 3000;
+    const maxNeighborLoadPct =
+        Number(queryParams.max_load) > 0 && Number(queryParams.max_load) <= 100
+            ? Number(queryParams.max_load)
+            : 50;
+
+    const sonCells = OFFLINE_VNPT_CELLS_V2.map((cell) =>
+        OFFLINE_SON_MIDTERM_OVERRIDES[cell.cell_name]
+            ? { ...cell, ...OFFLINE_SON_MIDTERM_OVERRIDES[cell.cell_name] }
+            : { ...cell }
+    );
+
+    const matchedSource =
+        sonCells.find((c) => c.cell_name.toUpperCase() === trimmed.toUpperCase()) ||
+        sonCells.find((c) => c.cell_name === 'SIM-08-12-HCM') ||
+        sonCells[0];
+
+    const normalizedSource = {
+        ...matchedSource,
+        cell_name: matchedSource.cell_name.toUpperCase() === trimmed.toUpperCase()
+            ? matchedSource.cell_name
+            : trimmed,
+        position: [matchedSource.latitude, matchedSource.longitude],
+        traffic_percent_hour: Number(Math.min(300, Math.max(0, matchedSource.traffic_percent_hour)).toFixed(2))
+    };
+
+    const candidates = sonCells
+        .filter((b) => {
+            if (b.cell_name.toUpperCase() === normalizedSource.cell_name.toUpperCase()) return false;
+            if (b.node_name.toUpperCase() === normalizedSource.node_name.toUpperCase()) return false;
+            if (b.is_anomaly || b.a1_rule_group !== 'NORMAL' || b.coverage_issue !== 'NONE') return false;
+            if (b.cssr < 95.0 || b.traffic_percent_hour >= maxNeighborLoadPct) return false;
+            const dist = haversineMetersOffline(
+                normalizedSource.latitude,
+                normalizedSource.longitude,
+                b.latitude,
+                b.longitude
+            );
+            return dist > 0 && dist <= radiusMeters;
+        })
+        .map((b) => {
+            const distanceM = Number(
+                haversineMetersOffline(
+                    normalizedSource.latitude,
+                    normalizedSource.longitude,
+                    b.latitude,
+                    b.longitude
+                ).toFixed(1)
+            );
+            return {
+                ...b,
+                position: [b.latitude, b.longitude],
+                distance_m: distanceM
+            };
+        })
+        .sort((a, b) => a.traffic_percent_hour - b.traffic_percent_hour || a.distance_m - b.distance_m);
+
+    const sonResult = computeOfflineSonRebalance(normalizedSource, candidates);
+    const selectedTarget = sonResult.recommended_target_cell
+        ? candidates.find(
+              (c) => c.cell_name.toUpperCase() === sonResult.recommended_target_cell.toUpperCase()
+          ) || null
+        : null;
+
+    const positions = selectedTarget
+        ? [
+              [normalizedSource.latitude, normalizedSource.longitude],
+              [selectedTarget.latitude, selectedTarget.longitude]
+          ]
+        : [];
+
+    const improvement = {
+        source_load_delta_pct: Number(
+            (sonResult.after.source_load_pct - sonResult.before.source_load_pct).toFixed(2)
+        ),
+        source_cssr_delta: Number((sonResult.after.source_cssr - sonResult.before.source_cssr).toFixed(2)),
+        source_drop_delta: Number((sonResult.after.source_drop - sonResult.before.source_drop).toFixed(2)),
+        target_load_delta_pct: Number(
+            (sonResult.after.target_load_pct - sonResult.before.target_load_pct).toFixed(2)
+        )
+    };
+
+    const radioAction = selectedTarget
+        ? {
+              cio_offset_db: sonResult.offload_pct > 20 ? 3 : 2,
+              electrical_tilt_delta_deg: sonResult.offload_pct > 20 ? 2 : 1,
+              guardrail_passed: sonResult.after.target_load_pct <= 75.0
+          }
+        : null;
+
+    const geojson = {
+        type: 'FeatureCollection',
+        features: selectedTarget
+            ? [
+                  {
+                      type: 'Feature',
+                      id: `SON__${normalizedSource.cell_name}__TO__${selectedTarget.cell_name}`,
+                      geometry: {
+                          type: 'LineString',
+                          coordinates: [
+                              [normalizedSource.longitude, normalizedSource.latitude],
+                              [selectedTarget.longitude, selectedTarget.latitude]
+                          ]
+                      },
+                      properties: {
+                          source_cell: normalizedSource.cell_name,
+                          target_cell: selectedTarget.cell_name,
+                          distance_m: selectedTarget.distance_m,
+                          offload_pct: sonResult.offload_pct,
+                          transfer_gb: sonResult.transfer_gb,
+                          before: sonResult.before,
+                          after: sonResult.after,
+                          positions
+                      }
+                  }
+              ]
+            : []
+    };
+
+    return {
+        status: 'success',
+        message: selectedTarget
+            ? `Phương án san tải SON dự phòng Offline: chuyển ${sonResult.offload_pct}% từ ${normalizedSource.cell_name} sang ${selectedTarget.cell_name}`
+            : `Chế độ dự phòng Offline: Chưa tìm thấy hàng xóm rảnh tải < ${maxNeighborLoadPct}% quanh ${normalizedSource.cell_name}`,
+        data_source: 'Fallback_Offline_Frontend',
+        ai_source: 'Fallback_SON_Optimizer_Frontend',
+        is_fallback: true,
+        son_params: {
+            algorithm: 'Offline Haversine + SON Rebalance Fallback',
+            radius_meters: radiusMeters,
+            max_neighbor_load_pct: maxNeighborLoadPct
+        },
+        positions,
+        data: {
+            cell_name: normalizedSource.cell_name,
+            source_cell: normalizedSource,
+            recommended_target_cell: selectedTarget ? selectedTarget.cell_name : null,
+            target_cell: selectedTarget,
+            offload_pct: sonResult.offload_pct,
+            transfer_gb: sonResult.transfer_gb,
+            reason_vn: sonResult.reason_vn,
+            radio_action: radioAction,
+            before: sonResult.before,
+            after: sonResult.after,
+            improvement,
+            positions,
+            distance_m: selectedTarget ? selectedTarget.distance_m : null,
+            candidates_count: candidates.length,
+            candidates,
+            geojson
+        },
+        evaluated_at: new Date().toISOString()
+    };
+};
+
+/**
+ * Chuẩn hóa luồng san tải SON (positions [[srcLat, srcLng], [tgtLat, tgtLng]]) cho lớp bản đồ Leaflet.
+ */
+export const extractSonOffloadArrowForMap = (sonResponse) => {
+    const payload = sonResponse?.data || sonResponse;
+    if (!payload) return null;
+    const positions =
+        Array.isArray(payload.positions) && payload.positions.length === 2
+            ? payload.positions
+            : Array.isArray(sonResponse?.positions) && sonResponse.positions.length === 2
+            ? sonResponse.positions
+            : [];
+    if (positions.length !== 2) return null;
+
+    return {
+        source_cell: payload.cell_name || payload.source_cell?.cell_name,
+        target_cell: payload.recommended_target_cell || payload.target_cell?.cell_name,
+        offload_pct: payload.offload_pct ?? 0,
+        transfer_gb: payload.transfer_gb ?? 0,
+        distance_m: payload.distance_m ?? payload.target_cell?.distance_m ?? null,
+        before: payload.before || null,
+        after: payload.after || null,
+        positions
+    };
+};
+
+/**
+ * Lấy phương án san tải SON (Before vs After + positions) cho 1 Cell.
+ * Gọi API: GET /api/spatial/son-plan/:cellName?radius=3000&max_load=50
+ *
+ * @param {string|Object} cellNameOrObj - Mã Cell hoặc object Cell
+ * @param {Object} options - Tùy chọn { radius, max_load, limit }
+ */
+export const getSonPlan = async (cellNameOrObj, options = {}) => {
+    const rawName =
+        typeof cellNameOrObj === 'string'
+            ? cellNameOrObj
+            : cellNameOrObj?.cell_name || cellNameOrObj?.properties?.cell_name || '';
+    const trimmedCellName = String(rawName).trim();
+
+    if (!trimmedCellName || trimmedCellName.length < 3 || trimmedCellName.length > 60) {
+        const validationError = new Error('Mã Cell (cellName) không hợp lệ (từ 3 đến 60 ký tự)');
+        validationError.statusCode = 400;
+        throw validationError;
+    }
+
+    const queryParams = normalizeFilterParams({ radius: 3000, max_load: 50, ...options });
+
+    try {
+        const response = await apiClient.get(
+            `/spatial/son-plan/${encodeURIComponent(trimmedCellName)}`,
+            { params: queryParams }
+        );
+        return {
+            ...response.data,
+            is_fallback: false
+        };
+    } catch (error) {
+        if (error.response && error.response.status === 400) {
+            throw error;
+        }
+        return buildOfflineSonPlanResponse(trimmedCellName, queryParams);
+    }
+};
+
+export const fetchSonPlan = getSonPlan;
+
+/**
+ * ------------------------------------------------------------------------------
+ * 20. TÍNH NĂNG #5a (TUẦN 8): CHUÔNG CẢNH BÁO TỰ ĐỘNG AUTO-SCAN & WEBHOOK DISPATCH
+ * ------------------------------------------------------------------------------
+ * - getAutoScanAlerts(): GET /api/alerts/auto-scan (có fallback 33 Cell lọc P1 / CRITICAL)
+ * - dispatchAlertWebhook(payload): POST /api/alerts/dispatch (có fallback SKIPPED_NO_WEBHOOK)
+ */
+const buildOfflineAutoScanAlertsResponse = (queryParams = {}) => {
+    const provFilter = String(queryParams.province || queryParams.province_code || '')
+        .trim()
+        .toUpperCase();
+    const parsedLimit = parseInt(queryParams.limit || '20', 10);
+    const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 50) : 20;
+
+    const ranking = buildOfflinePriorityRankingResponse({
+        province: provFilter || 'ALL',
+        include_normal: 'false',
+        limit: 33
+    });
+    const rankedCells = Array.isArray(ranking?.data) ? ranking.data : [];
+    const nowIso = new Date().toISOString();
+
+    const urgentAlerts = rankedCells
+        .filter((cell) => {
+            const isCriticalRule =
+                cell.priority_tier === 'P1' ||
+                cell.coverage_issue === 'COVERAGE_HOLE' ||
+                cell.cssr < 92.5 ||
+                cell.service_drop_all > 5.5 ||
+                ['SIM-02-11-CTO', 'SIM-04-12-BTE', 'SIM-06-12-AGG'].includes(cell.cell_name);
+            return isCriticalRule;
+        })
+        .slice(0, safeLimit)
+        .map((cell) => {
+            const severity = cell.priority_tier === 'P1' || cell.cssr < 92.5 ? 'CRITICAL' : 'HIGH';
+            const issueTag =
+                cell.coverage_issue === 'COVERAGE_HOLE'
+                    ? 'Lõm sóng vật lý'
+                    : cell.coverage_issue === 'CONGESTION'
+                    ? 'Nghẽn tải lưu lượng'
+                    : cell.a1_rule_group === 'A1_rule_vh'
+                    ? 'Suy giảm KPI Vận hành'
+                    : 'Bất thường KPI Kỹ thuật';
+            return {
+                id: `ALT-${cell.priority_tier}-${cell.cell_name}`,
+                alert_id: `ALT-${cell.priority_tier}-${cell.cell_name}`,
+                cell_name: cell.cell_name,
+                node_name: cell.node_name,
+                province: cell.province,
+                province_code: cell.province_code,
+                latitude: cell.latitude,
+                longitude: cell.longitude,
+                position: [cell.latitude, cell.longitude],
+                priority_tier: cell.priority_tier,
+                priority_score: cell.priority_score,
+                severity,
+                sla_hours: cell.sla_hours,
+                a1_rule_group: cell.a1_rule_group,
+                coverage_issue: cell.coverage_issue,
+                department: cell.department,
+                cssr: cell.cssr,
+                service_drop_all: cell.service_drop_all,
+                traffic_gb: cell.traffic_gb,
+                a4_flags: cell.a4_flags || [],
+                title_vn: `[${cell.priority_tier}/${severity}] ${cell.cell_name} - ${issueTag}`,
+                message_vn: `Cell ${cell.cell_name} (${cell.province_code}) ghi nhận CSSR ${cell.cssr}%, Drop ${cell.service_drop_all}%, điểm ưu tiên ${cell.priority_score}/100. Yêu cầu ${cell.department} xử lý trong SLA ${cell.sla_hours} giờ.`,
+                recommended_action: cell.action_recommendation,
+                google_maps_url: `https://www.google.com/maps/dir/?api=1&destination=${cell.latitude},${cell.longitude}`,
+                detected_at: nowIso
+            };
+        });
+
+    const byProvince = urgentAlerts.reduce((acc, item) => {
+        const key = item.province_code || 'OTHER';
+        acc[key] = (acc[key] || 0) + 1;
+        return acc;
+    }, {});
+
+    return {
+        status: 'success',
+        message: `Quét cảnh báo khẩn P1/CRITICAL dự phòng Offline: phát hiện ${urgentAlerts.length} cảnh báo`,
+        data_source: 'Fallback_Offline_Frontend',
+        is_fallback: true,
+        total_alerts: urgentAlerts.length,
+        unread_count: urgentAlerts.length,
+        summary: {
+            total: urgentAlerts.length,
+            p1_count: urgentAlerts.filter((a) => a.priority_tier === 'P1').length,
+            critical_count: urgentAlerts.filter((a) => a.severity === 'CRITICAL').length,
+            by_province: byProvince
+        },
+        alerts: urgentAlerts,
+        data: urgentAlerts,
+        scanned_at: nowIso
+    };
+};
+
+/**
+ * Quét danh sách cảnh báo khẩn P1 / CRITICAL cho Chuông thông báo Web NOC.
+ * Gọi API: GET /api/alerts/auto-scan?province=...&limit=...
+ *
+ * @param {string|Object} provinceOrParams - Mã tỉnh ('ALL'|'CTO'|'BTE'|'AGG'|'HCM') hoặc object tham số
+ */
+export const getAutoScanAlerts = async (provinceOrParams = {}) => {
+    const rawParams =
+        typeof provinceOrParams === 'string'
+            ? { province: provinceOrParams }
+            : provinceOrParams && typeof provinceOrParams === 'object'
+            ? provinceOrParams
+            : {};
+    const queryParams = normalizeFilterParams(rawParams);
+
+    try {
+        const response = await apiClient.get('/alerts/auto-scan', { params: queryParams });
+        return {
+            ...response.data,
+            is_fallback: false
+        };
+    } catch (error) {
+        if (error.response && error.response.status === 400) {
+            throw error;
+        }
+        return buildOfflineAutoScanAlertsResponse(queryParams);
+    }
+};
+
+export const fetchAutoScanAlerts = getAutoScanAlerts;
+
+/**
+ * Gửi cảnh báo sự cố khẩn P1/CRITICAL ra kênh ngoài (Discord Webhook / Viber Bot Adapter).
+ * Gọi API: POST /api/alerts/dispatch
+ *
+ * @param {Object} payload - { cell_name, node_name, province_code, priority_tier, severity, diagnosis, title, message, latitude, longitude, channel }
+ */
+export const dispatchAlertWebhook = async (payload = {}) => {
+    const safePayload = payload && typeof payload === 'object' ? payload : {};
+    const cellName = String(safePayload.cell_name || '').trim();
+    const messageText = String(safePayload.message || safePayload.message_vn || '').trim();
+
+    if (!cellName && !messageText) {
+        const validationError = new Error(
+            'Vui lòng cung cấp ít nhất mã Cell (cell_name) hoặc nội dung cảnh báo (message)'
+        );
+        validationError.statusCode = 400;
+        throw validationError;
+    }
+
+    const matchedCell = cellName
+        ? OFFLINE_VNPT_CELLS_V2.find((c) => c.cell_name.toUpperCase() === cellName.toUpperCase())
+        : null;
+
+    const latitude = safePayload.latitude ?? matchedCell?.latitude ?? null;
+    const longitude = safePayload.longitude ?? matchedCell?.longitude ?? null;
+    const googleMapsUrl =
+        safePayload.google_maps_url ||
+        (Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude))
+            ? `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`
+            : null);
+
+    const requestBody = {
+        cell_name: cellName || matchedCell?.cell_name || 'UNKNOWN_CELL',
+        node_name: safePayload.node_name || matchedCell?.node_name || null,
+        province_code: safePayload.province_code || matchedCell?.province_code || null,
+        priority_tier: String(safePayload.priority_tier || 'P1').toUpperCase(),
+        severity: String(safePayload.severity || 'CRITICAL').toUpperCase(),
+        diagnosis: safePayload.diagnosis || null,
+        channel: String(safePayload.channel || 'DISCORD').toUpperCase(),
+        title:
+            safePayload.title ||
+            safePayload.title_vn ||
+            `[${String(safePayload.priority_tier || 'P1').toUpperCase()}] Cảnh báo sự cố ${cellName || 'VNPT NetGuard'}`,
+        message:
+            messageText ||
+            `Phát hiện cảnh báo khẩn tại Cell ${cellName}; đề nghị kiểm tra KPI và điều phối xử lý theo SLA.`,
+        latitude,
+        longitude,
+        google_maps_url: googleMapsUrl
+    };
+
+    try {
+        const response = await apiClient.post('/alerts/dispatch', requestBody);
+        return {
+            ...response.data,
+            is_fallback: false
+        };
+    } catch (error) {
+        if (error.response && [400, 422].includes(error.response.status)) {
+            throw error;
+        }
+
+        const now = new Date();
+        const ymd = now.toISOString().slice(0, 10).replace(/-/g, '');
+        const suffix = String(now.getTime()).slice(-4);
+        const ticketCode = `INC-${ymd}-${suffix}`;
+
+        return {
+            status: 'success',
+            message:
+                'Chế độ dự phòng Offline: Đã ghi nhận sự kiện điều phối cảnh báo cục bộ (SKIPPED_NO_WEBHOOK)',
+            data_source: 'Fallback_Offline_Frontend',
+            is_fallback: true,
+            data: {
+                dispatch_id: `DSP-${now.getTime()}`,
+                ticket_code: ticketCode,
+                cell_name: requestBody.cell_name,
+                node_name: requestBody.node_name,
+                province_code: requestBody.province_code,
+                priority_tier: requestBody.priority_tier,
+                severity: requestBody.severity,
+                channel: requestBody.channel,
+                delivery_status: 'SKIPPED_NO_WEBHOOK',
+                google_maps_url: requestBody.google_maps_url,
+                dispatched_at: now.toISOString(),
+                payload_preview: {
+                    title: requestBody.title,
+                    message: requestBody.message
+                }
+            }
+        };
+    }
+};
+
+export const sendAlertWebhook = dispatchAlertWebhook;
+
+/**
+ * ------------------------------------------------------------------------------
+ * 21. TÍNH NĂNG #2b (TUẦN 8): GIẢI THÍCH QUYẾT ĐỊNH AI - EXPLAINABLE AI (XAI)
+ * ------------------------------------------------------------------------------
+ * Gọi API: GET /api/analytics/xai/:cellName
+ * Tự động chạy thuật toán giải thích khớp 100% ai-service/xai_explainer.py khi tắt Backend.
+ */
+const buildOfflineXaiExplainResponse = (cellName, optionalCellObj = null) => {
+    const trimmed = String(cellName || '').trim();
+    const matchedCell = OFFLINE_VNPT_CELLS_V2.find(
+        (c) => c.cell_name.toUpperCase() === trimmed.toUpperCase()
+    );
+    const source = {
+        ...(matchedCell || {}),
+        ...(optionalCellObj && typeof optionalCellObj === 'object' ? optionalCellObj : {})
+    };
+
+    const cssr = Math.max(0, Math.min(100, Number(source.cssr ?? 98.0)));
+    const drop = Math.max(0, Math.min(100, Number(source.service_drop_all ?? 1.0)));
+    const load = Math.max(0, Math.min(300, Number(source.traffic_percent_hour ?? 45.0)));
+    const a1Group = String(source.a1_rule_group || 'NORMAL').trim();
+    const a4Flags = Array.isArray(source.a4_flags) ? source.a4_flags : [];
+    const a4Count = a4Flags.length;
+
+    const cssrGap = Math.max(0, 98.5 - cssr);
+    const cssrMag = Math.max(1.0, cssr < 97.0 ? cssrGap * 5.0 : (cssr - 96.0) * 1.8);
+    const cssrDir = cssr < 97.0 ? 'risk_up' : 'risk_down';
+
+    const dropMag = Math.max(1.0, drop > 2.5 ? drop * 4.2 : (3.0 - drop) * 1.5);
+    const dropDir = drop > 2.5 ? 'risk_up' : 'risk_down';
+
+    const loadMag = Math.max(1.0, load >= 70.0 ? (load - 65.0) * 0.7 : (75.0 - load) * 0.3);
+    const loadDir = load >= 70.0 ? 'risk_up' : 'risk_down';
+
+    const ruleActive = a4Count > 0 || a1Group === 'A1_rule_vh' || a1Group === 'A1_rule_kt';
+    const ruleMag = Math.max(
+        1.0,
+        ruleActive ? a4Count * 6.0 + (a1Group !== 'NORMAL' ? 8.0 : 0.0) : 2.5
+    );
+    const ruleDir = ruleActive ? 'risk_up' : 'risk_down';
+
+    const rawItems = [
+        ['cssr', 'Tỷ lệ kết nối thành công (CSSR)', Number(cssr.toFixed(2)), cssrMag, cssrDir],
+        ['service_drop_all', 'Tỷ lệ rớt kết nối (Service Drop)', Number(drop.toFixed(2)), dropMag, dropDir],
+        ['traffic_percent_hour', 'Tải lưu lượng giờ cao điểm (%)', Number(load.toFixed(2)), loadMag, loadDir],
+        ['a4_rule_signals', 'Cờ bất thường Tầng 1 / Tầng 2 (A1/A4)', a4Count, ruleMag, ruleDir]
+    ];
+
+    const totalMag = rawItems.reduce((sum, item) => sum + item[3], 0) || 1.0;
+    const contributions = rawItems.map(([feature, labelVn, value, mag, direction]) => ({
+        feature,
+        label_vn: labelVn,
+        value,
+        impact_pct: Number(((mag / totalMag) * 100.0).toFixed(1)),
+        direction
+    }));
+
+    const diff = Number(
+        (100.0 - contributions.reduce((sum, c) => sum + c.impact_pct, 0)).toFixed(1)
+    );
+    if (diff !== 0 && contributions.length > 0) {
+        let maxIdx = 0;
+        contributions.forEach((c, idx) => {
+            if (c.impact_pct > contributions[maxIdx].impact_pct) maxIdx = idx;
+        });
+        contributions[maxIdx].impact_pct = Number(
+            (contributions[maxIdx].impact_pct + diff).toFixed(1)
+        );
+    }
+
+    contributions.sort((a, b) => b.impact_pct - a.impact_pct);
+
+    const rawScore =
+        15.0 + cssrGap * 6.0 + drop * 5.0 + Math.max(0, load - 65.0) * 0.4 + (ruleActive ? 15.0 : 0.0);
+    const aiRiskScore =
+        source.ai_risk_score !== undefined && Number.isFinite(Number(source.ai_risk_score))
+            ? Number(Math.max(0, Math.min(100, Number(source.ai_risk_score))).toFixed(1))
+            : Number(Math.max(5.0, Math.min(99.0, rawScore)).toFixed(1));
+
+    const upDrivers = contributions.filter((c) => c.direction === 'risk_up');
+    const summaryVn =
+        upDrivers.length > 0
+            ? `Cell ${trimmed} có điểm rủi ro ${aiRiskScore}/100; yếu tố kéo rủi ro cao nhất là ${upDrivers[0].label_vn} (${upDrivers[0].impact_pct}%).`
+            : `Cell ${trimmed} vận hành ổn định (điểm rủi ro ${aiRiskScore}/100), các KPI chính đều nằm trong vùng an toàn.`;
+
+    const payload = {
+        cell_name: trimmed,
+        ai_risk_score: aiRiskScore,
+        summary_vn: summaryVn,
+        contributions
+    };
+
+    return {
+        status: 'success',
+        message: `Giải thích quyết định AI (XAI) cho Cell ${trimmed} (dự phòng Offline khi tắt Backend)`,
+        data_source: 'Fallback_Offline_Frontend',
+        is_fallback: true,
+        ...payload,
+        data: payload,
+        evaluated_at: new Date().toISOString()
+    };
+};
+
+/**
+ * Lấy giải thích quyết định AI (% đóng góp từng KPI tổng bằng 100%) cho 1 Cell.
+ * Gọi API: GET /api/analytics/xai/:cellName
+ *
+ * @param {string|Object} cellNameOrObj - Mã Cell hoặc object Cell chứa KPI
+ */
+export const getXaiExplain = async (cellNameOrObj) => {
+    const isObj = cellNameOrObj && typeof cellNameOrObj === 'object';
+    const rawName =
+        typeof cellNameOrObj === 'string'
+            ? cellNameOrObj
+            : cellNameOrObj?.cell_name || cellNameOrObj?.properties?.cell_name || '';
+    const trimmedCellName = String(rawName).trim();
+
+    if (!trimmedCellName || trimmedCellName.length < 3 || trimmedCellName.length > 60) {
+        const validationError = new Error('Mã Cell (cellName) không hợp lệ (từ 3 đến 60 ký tự)');
+        validationError.statusCode = 400;
+        throw validationError;
+    }
+
+    try {
+        const response = await apiClient.get(
+            `/analytics/xai/${encodeURIComponent(trimmedCellName)}`
+        );
+        return {
+            ...response.data,
+            is_fallback: false
+        };
+    } catch (error) {
+        if (error.response && [400, 422].includes(error.response.status)) {
+            throw error;
+        }
+        return buildOfflineXaiExplainResponse(
+            trimmedCellName,
+            isObj ? cellNameOrObj.properties || cellNameOrObj : null
+        );
+    }
+};
+
+export const fetchXaiExplain = getXaiExplain;
+
+/**
+ * ------------------------------------------------------------------------------
+ * 22. TÍNH NĂNG #3 (TUẦN 8): GIẢ LẬP ĐỘT BIẾN LƯU LƯỢNG WHAT-IF (x1.5, x3, x5)
+ * ------------------------------------------------------------------------------
+ * Gọi API: POST /api/analytics/what-if
+ * Body JSON: { multiplier, province }
+ * Tự động chạy mô phỏng dự phòng 33 Cell khớp hợp đồng ai-service/what_if_simulator.py khi tắt Backend.
+ */
+const buildOfflineWhatIfResponse = ({ multiplier = 1.5, province = 'ALL', cells = null } = {}) => {
+    const mult = Number(Math.max(1.0, Math.min(10.0, Number(multiplier) || 1.5)).toFixed(2));
+    const prov = String(province || 'ALL').trim().toUpperCase();
+
+    const baseDataset = Array.isArray(cells)
+        ? cells
+        : OFFLINE_VNPT_CELLS_V2.map((cell) => {
+              const override = OFFLINE_SON_MIDTERM_OVERRIDES[cell.cell_name];
+              const merged = override ? { ...cell, ...override } : { ...cell };
+              // Chuẩn hóa tải nền PRB cho Cell NORMAL (tránh giữ baseline 100% khiến mọi Cell đã quá tải trước khi nhân)
+              const baselineLoad =
+                  !merged.is_anomaly && merged.coverage_issue === 'NONE' && merged.traffic_percent_hour >= 85
+                      ? Number(Math.min(62.0, Math.max(24.0, (merged.traffic_gb / 11.0) * 100.0)).toFixed(2))
+                      : merged.traffic_percent_hour;
+              return {
+                  ...merged,
+                  traffic_percent_hour: baselineLoad
+              };
+          });
+
+    const impactedCells = [];
+    let highRiskCount = 0;
+    let mediumRiskCount = 0;
+    let lowRiskCount = 0;
+    let newlyDegradedCount = 0;
+
+    baseDataset.forEach((row) => {
+        const cellName = String(row.cell_name || '').trim();
+        if (!cellName) return;
+        const provCode = String(row.province_code || cellName.split('-').pop() || '').toUpperCase();
+        if (prov !== 'ALL' && provCode !== prov) return;
+
+        const cssrBefore = Number(Math.max(0, Math.min(100, Number(row.cssr ?? 98.0))).toFixed(2));
+        const loadBefore = Number(Math.max(0, Number(row.traffic_percent_hour ?? 45.0)).toFixed(2));
+        const wasDegraded = cssrBefore < 95.0 || loadBefore >= 85.0;
+
+        const loadAfter = Number(Math.min(250.0, loadBefore * mult).toFixed(2));
+        const overloadRatio = Math.max(0, (loadAfter - 80.0) / 100.0);
+        const cssrAfter = Number(Math.max(65.0, cssrBefore - overloadRatio * 9.5).toFixed(2));
+
+        let riskAfter = 'LOW';
+        if (cssrAfter < 95.0 || loadAfter >= 100.0) {
+            riskAfter = 'HIGH';
+            highRiskCount += 1;
+        } else if (cssrAfter < 97.5 || loadAfter >= 80.0) {
+            riskAfter = 'MEDIUM';
+            mediumRiskCount += 1;
+        } else {
+            lowRiskCount += 1;
+        }
+
+        const isDegradedAfter = cssrAfter < 95.0 || loadAfter >= 85.0;
+        if (!wasDegraded && isDegradedAfter) {
+            newlyDegradedCount += 1;
+        }
+
+        impactedCells.push({
+            cell_name: cellName,
+            node_name: row.node_name || null,
+            province_code: provCode,
+            latitude: row.latitude ?? null,
+            longitude: row.longitude ?? null,
+            cssr_before: cssrBefore,
+            cssr_after: cssrAfter,
+            load_before_pct: loadBefore,
+            load_after_pct: loadAfter,
+            risk_after: riskAfter
+        });
+    });
+
+    impactedCells.sort((a, b) => b.load_after_pct - a.load_after_pct || a.cssr_after - b.cssr_after);
+
+    const summary = {
+        total_cells: impactedCells.length,
+        newly_degraded_count: newlyDegradedCount,
+        high_risk_count: highRiskCount,
+        medium_risk_count: mediumRiskCount,
+        low_risk_count: lowRiskCount
+    };
+
+    const resultPayload = {
+        multiplier: mult,
+        province: prov,
+        summary,
+        impacted_cells: impactedCells
+    };
+
+    return {
+        status: 'success',
+        message: `Giả lập What-If tăng lưu lượng x${mult} tại ${prov} (dự phòng Offline khi tắt Backend)`,
+        data_source: 'Fallback_Offline_Frontend',
+        is_fallback: true,
+        ...resultPayload,
+        data: resultPayload,
+        evaluated_at: new Date().toISOString()
+    };
+};
+
+/**
+ * Chạy kịch bản giả lập đột biến lưu lượng Lễ Tết / Sự kiện (What-If x1.5, x3.0, x5.0).
+ * Gọi API: POST /api/analytics/what-if
+ *
+ * @param {Object} params - { multiplier = 1.5, province = 'ALL', cells = null }
+ */
+export const runWhatIfSimulation = async ({ multiplier = 1.5, province = 'ALL', cells = null } = {}) => {
+    const parsedMultiplier = Number(multiplier);
+    if (!Number.isFinite(parsedMultiplier) || parsedMultiplier < 1.0 || parsedMultiplier > 10.0) {
+        const validationError = new Error(
+            'Hệ số nhân lưu lượng (multiplier) không hợp lệ (chỉ chấp nhận từ 1.0 đến 10.0)'
+        );
+        validationError.statusCode = 400;
+        throw validationError;
+    }
+
+    const normalizedProvince = String(province || 'ALL').trim().toUpperCase() || 'ALL';
+    const requestBody = {
+        multiplier: parsedMultiplier,
+        province: normalizedProvince,
+        ...(Array.isArray(cells) ? { cells } : {})
+    };
+
+    try {
+        const response = await apiClient.post('/analytics/what-if', requestBody);
+        return {
+            ...response.data,
+            is_fallback: false
+        };
+    } catch (error) {
+        if (error.response && [400, 422].includes(error.response.status)) {
+            throw error;
+        }
+        return buildOfflineWhatIfResponse(requestBody);
+    }
+};
+
+export const simulateWhatIf = runWhatIfSimulation;
+
+/**
  * Kiểm tra trạng thái hoạt động của máy chủ Backend
  * Gọi API: GET /api/health
  */

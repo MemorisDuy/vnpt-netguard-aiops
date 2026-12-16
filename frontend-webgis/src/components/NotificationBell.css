@@ -1,0 +1,219 @@
+/* ==============================================================================
+ * STYLESHEET: CHUONG CANH BAO NOC & DISCORD (NotificationBell.css)
+ * Phụ trách: Minh Trường (UI Dashboard - Midterm UI Suite)
+ * ============================================================================== */
+
+.noc-bell-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.noc-bell-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(15, 23, 42, 0.9);
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.noc-bell-btn:hover {
+  border-color: #38bdf8;
+  background: #172845;
+}
+
+.noc-bell-btn.has-critical {
+  border-color: rgba(239, 68, 68, 0.65);
+  color: #fecaca;
+}
+
+.noc-bell-svg {
+  width: 15px;
+  height: 15px;
+}
+
+.noc-bell-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.noc-bell-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 296px;
+  max-height: 360px;
+  background: #0b1220;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(2, 6, 23, 0.78);
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.noc-bell-drop-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 11px;
+  background: #0f172a;
+  border-bottom: 1px solid #1e293b;
+  font-size: 0.78rem;
+  color: #f8fafc;
+}
+
+.noc-bell-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.68rem;
+  color: #fca5a5;
+}
+
+.noc-bell-close {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid #334155;
+  background: #111c30;
+  color: #cbd5e1;
+  font-size: 0.66rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.noc-bell-list {
+  max-height: 195px;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.noc-bell-empty {
+  margin: 8px 0;
+  text-align: center;
+  font-size: 0.74rem;
+  color: #94a3b8;
+}
+
+.noc-bell-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid #24324a;
+  border-left: 3px solid #ef4444;
+  background: #111c30;
+  color: #f8fafc;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.noc-bell-item:hover {
+  border-color: #38bdf8;
+  background: #16233b;
+}
+
+.noc-bell-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.noc-bell-tier {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(239, 68, 68, 0.25);
+  color: #fca5a5;
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.noc-bell-cell {
+  flex: 1;
+  font-size: 0.74rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noc-bell-score {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.noc-bell-item-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.66rem;
+  color: #94a3b8;
+}
+
+.noc-bell-footer {
+  padding: 9px 10px;
+  border-top: 1px solid #1e293b;
+  background: #0f172a;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.noc-discord-btn {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid #6366f1;
+  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  color: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.noc-discord-btn:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.noc-discord-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.noc-bell-feedback {
+  font-size: 0.68rem;
+  line-height: 1.35;
+  padding: 5px 7px;
+  border-radius: 6px;
+}
+
+.noc-bell-feedback.fb-ok {
+  background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.noc-bell-feedback.fb-err {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}

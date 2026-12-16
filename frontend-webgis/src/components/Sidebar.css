@@ -1278,3 +1278,261 @@
   color: #cbd5e1;
   line-height: 1.38;
 }
+/* ==============================================================================
+ * BỔ SUNG MIDTERM UI SUITE: THANH GIẢ LẬP LỄ TẾT (#3) & BẢNG SON BEFORE/AFTER (#9)
+ * ============================================================================== */
+
+.sidebar-brand-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.surge-bar-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 14px 9px;
+}
+
+.surge-bar-label {
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: #fbbf24;
+  white-space: nowrap;
+}
+
+.surge-btn-group {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  flex: 1;
+}
+
+.surge-btn {
+  padding: 4px 4px;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #111c30;
+  color: #cbd5e1;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.surge-btn:hover {
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+
+.surge-btn.active {
+  background: linear-gradient(135deg, #d97706, #f59e0b);
+  border-color: #fde68a;
+  color: #0b1220;
+}
+
+.surge-summary-panel {
+  background: linear-gradient(160deg, #1f160d, #0f172a);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-radius: 10px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.surge-summary-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  color: #fef3c7;
+  font-size: 0.82rem;
+}
+
+.surge-kicker {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: #fbbf24;
+  letter-spacing: 0.4px;
+}
+
+.surge-reset-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.surge-metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.surge-metric-box {
+  background: rgba(11, 18, 32, 0.85);
+  border: 1px solid #1e293b;
+  border-radius: 6px;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+}
+
+.surge-metric-box span {
+  font-size: 0.66rem;
+  color: #94a3b8;
+}
+
+.surge-metric-box strong {
+  font-size: 0.9rem;
+  margin-top: 2px;
+}
+
+.surge-metric-box .text-high {
+  color: #f87171;
+}
+
+.surge-metric-box .text-med {
+  color: #fbbf24;
+}
+
+.surge-top-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.surge-list-title {
+  font-size: 0.68rem;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.surge-cell-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid #1e293b;
+  border-left: 3px solid #ef4444;
+  background: #111c30;
+  color: #f8fafc;
+  font-size: 0.69rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.surge-cell-row.risk-medium {
+  border-left-color: #f59e0b;
+}
+
+.surge-cell-row.risk-low {
+  border-left-color: #22c55e;
+}
+
+.surge-cell-row:hover {
+  border-color: #38bdf8;
+}
+
+.surge-cell-name {
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.surge-cell-stat {
+  font-size: 0.66rem;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+/* Bang De xuat San tai AI (SON Before vs After - #9) */
+.son-panel-box {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  border-radius: 8px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.son-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: #86efac;
+}
+
+.son-offload-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.son-reason {
+  margin: 0;
+  font-size: 0.7rem;
+  color: #cbd5e1;
+  line-height: 1.38;
+}
+
+.son-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.69rem;
+  color: #e2e8f0;
+}
+
+.son-compare-table th,
+.son-compare-table td {
+  padding: 4px 5px;
+  border-bottom: 1px solid #1e293b;
+  text-align: left;
+}
+
+.son-compare-table th {
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.son-compare-table .son-before {
+  color: #fca5a5;
+  font-weight: 700;
+}
+
+.son-compare-table .son-after {
+  color: #4ade80;
+  font-weight: 700;
+}
+
+.son-map-btn {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #22c55e;
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.son-map-btn:hover,
+.son-map-btn.active {
+  background: #16a34a;
+  color: #ffffff;
+}
