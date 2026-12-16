@@ -911,3 +911,133 @@
    KẾT THÚC QA RESPONSIVE TUẦN 7
    Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
    ============================================================================== */
+
+
+/* ==============================================================================
+   GỘP TUẦN 8-9: SON TRANSFER LAYER VÀ WHAT-IF MAP
+   Đề tài N3.2: VNPT NetGuard AIOps
+   Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
+   ============================================================================== */
+
+
+/* ==============================================================================
+   1. HIỆU ỨNG CHUYỂN ĐỘNG TIA SAN TẢI SON (#9)
+   ============================================================================== */
+
+/* Tạo hiệu ứng nét đứt chạy từ Cell nguồn sang Cell đích. */
+.son-transfer-line {
+  animation: son-transfer-dash 0.85s linear infinite;
+}
+
+@keyframes son-transfer-dash {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+
+/* ==============================================================================
+   2. TOOLTIP HIỂN THỊ THÔNG TIN SAN TẢI SON
+   ============================================================================== */
+
+.son-transfer-tooltip {
+  min-width: 260px;
+  max-width: 320px;
+}
+
+.son-transfer-tooltip .son-tooltip-content {
+  display: grid;
+  gap: 6px;
+  min-width: 240px;
+  max-width: 300px;
+  white-space: normal;
+  overflow-wrap: break-word;
+  color: #0f172a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.son-tooltip-title {
+  color: #047857;
+}
+
+
+/* ==============================================================================
+   3. CHÚ GIẢI TIA SON VÀ VÙNG SUY GIẢM GIẢ LẬP
+   ============================================================================== */
+
+/* Tia xanh ngọc nét đứt trong bảng chú giải. */
+.son-legend-line {
+  width: 24px;
+  flex-shrink: 0;
+  border-top: 3px dashed #10b981;
+}
+
+/* Vòng tròn nét đứt đại diện Cell mới suy giảm. */
+.whatif-legend-dot {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  border: 2px dashed #ff3b5c;
+  border-radius: 50%;
+}
+
+
+/* ==============================================================================
+   4. BANNER CHẾ ĐỘ GIẢ LẬP LỄ TẾT WHAT-IF (#3)
+   ============================================================================== */
+
+.whatif-map-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  flex-basis: 100%;
+  padding: 9px 12px;
+  color: #fff7ed;
+  background: #7c2d12;
+  border: 1px solid #fb923c;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+/* Nút quay về chế độ bình thường 1x. */
+.whatif-map-banner button {
+  margin-left: auto;
+  background: #fff7ed;
+  color: #7c2d12;
+  border: 1px solid #fdba74;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+
+/* ==============================================================================
+   5. POPUP HIỂN THỊ KPI TRƯỚC VÀ SAU GIẢ LẬP
+   ============================================================================== */
+
+.whatif-popup-info {
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px dashed #ea580c;
+  border-radius: 6px;
+  background: #fff7ed;
+  color: #7c2d12;
+}
+
+
+/* ==============================================================================
+   6. HỖ TRỢ THIẾT LẬP GIẢM CHUYỂN ĐỘNG
+   ============================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .son-transfer-line {
+    animation: none;
+  }
+}
+
+
+/* ==============================================================================
+   KẾT THÚC SON TRANSFER LAYER VÀ WHAT-IF MAP
+   Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA)
+   ============================================================================== */
