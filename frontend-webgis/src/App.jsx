@@ -366,6 +366,12 @@ function App() {
   const [diagnosisLoading, setDiagnosisLoading] = useState(false);
   const [ttbData, setTtbData] = useState(null);
   const [ttbLoading, setTtbLoading] = useState(false);
+  // State Gộp Tuần 8-9 (#5a Chuông NOC, #9 SON, #2b XAI, #3 What-If Lễ Tết)
+  const [autoScanAlerts, setAutoScanAlerts] = useState([]);
+  const [activeSonPlan, setActiveSonPlan] = useState(null);
+  const [xaiData, setXaiData] = useState(null);
+  const [surgeMultiplier, setSurgeMultiplier] = useState(1);
+  const [whatIfResult, setWhatIfResult] = useState(null);
   const [dataSource, setDataSource] = useState("MOCK");
   const [preferMode, setPreferMode] = useState("AUTO"); // "AUTO" | "MOCK"
   const [loading, setLoading] = useState(true);
@@ -618,6 +624,111 @@ function App() {
     };
   }, [selectedStation]);
 
+  // 6b. Tải danh sách cảnh báo khẩn P1/CRITICAL cho Chuông NOC (#5a - Tuần 8-9)
+  useEffect(() => {
+    let isCancelled = false;
+    const hasAlertApi = typeof apiService.getAutoScanAlerts === "function";
+    if (!hasAlertApi) return undefined;
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiService.getAutoScanAlerts();
+        const rows = Array.isArray(res?.alerts) ? res.alerts : [];
+        if (!isCancelled) {
+          setAutoScanAlerts(rows);
+        }
+      } catch {
+        if (!isCancelled) {
+          setAutoScanAlerts([]);
+        }
+      }
+    }, 0);
+
+    return () => {
+      isCancelled = true;
+      clearTimeout(timer);
+    };
+  }, [allStations, dataSource, preferMode]);
+
+  // 6c. Tải dữ liệu giải thích XAI (#2b - Tuần 8-9) khi chọn 1 Cell
+  useEffect(() => {
+    let isCancelled = false;
+    const cellName = selectedStation?.cell_name || selectedStation?.station_code;
+    const hasXaiApi = typeof apiService.getXaiExplain === "function";
+
+    const timer = setTimeout(async () => {
+      if (!selectedStation || !cellName || !hasXaiApi) {
+        if (!isCancelled) setXaiData(null);
+        return;
+      }
+
+      try {
+        const res = await apiService.getXaiExplain(cellName);
+        if (!isCancelled) {
+          setXaiData(res?.data || res || null);
+        }
+      } catch {
+        if (!isCancelled) setXaiData(null);
+      }
+    }, 0);
+
+    return () => {
+      isCancelled = true;
+      clearTimeout(timer);
+    };
+  }, [selectedStation]);
+
+  // Handler kích hoạt tia san tải SON (#9), chọn Cell từ Chuông (#5a) và What-If (#3)
+  const handleShowSonOnMap = useCallback((plan) => {
+    setActiveSonPlan(plan || null);
+    const pos = plan?.positions?.[0];
+    if (Array.isArray(pos) && pos.length === 2) {
+      setMapFocus({ center: pos, zoom: 13 });
+    }
+  }, []);
+
+  const handleSelectAlertCell = useCallback(
+    (cellName) => {
+      const target = allStations.find(
+        (item) =>
+          String(item.cell_name || item.station_code || "").toUpperCase() ===
+          String(cellName || "").toUpperCase()
+      );
+      if (target) {
+        setSelectedStation(target);
+        if (Number.isFinite(Number(target.latitude)) && Number.isFinite(Number(target.longitude))) {
+          setMapFocus({
+            center: [Number(target.latitude), Number(target.longitude)],
+            zoom: 14,
+          });
+        }
+      }
+    },
+    [allStations]
+  );
+
+  const handleChangeSurgeMultiplier = useCallback(
+    async (multiplier) => {
+      const nextMult = Number(multiplier) || 1;
+      setSurgeMultiplier(nextMult);
+      if (nextMult <= 1) {
+        setWhatIfResult(null);
+        return;
+      }
+      if (typeof apiService.runWhatIfSimulation !== "function") return;
+      try {
+        const res = await apiService.runWhatIfSimulation({
+          multiplier: nextMult,
+          province: selectedProvince,
+        });
+        setWhatIfResult(res?.data || res || null);
+      } catch {
+        setWhatIfResult(null);
+      }
+    },
+    [selectedProvince]
+  );
+
   // 7. Lọc danh sách Trạm / Cell theo 4 điều kiện: Mức rủi ro + Tỉnh + Nhóm lỗi VNPT + Từ khóa tìm kiếm
   const filteredStations = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
@@ -790,6 +901,15 @@ function App() {
         diagnosisLoading={diagnosisLoading}
         ttbData={ttbData}
         ttbLoading={ttbLoading}
+        autoScanAlerts={autoScanAlerts}
+        onSelectAlertCell={handleSelectAlertCell}
+        activeSonPlan={activeSonPlan}
+        onShowSonOnMap={handleShowSonOnMap}
+        xaiData={xaiData}
+        surgeMultiplier={surgeMultiplier}
+        whatIfResult={whatIfResult}
+        onChangeSurgeMultiplier={handleChangeSurgeMultiplier}
+        onSurgeMultiplierChange={handleChangeSurgeMultiplier}
         loading={loading}
         dataSource={dataSource}
       />
@@ -912,6 +1032,10 @@ function App() {
               loadStations();
             }}
             mapFocus={mapFocus}
+            activeSonPlan={activeSonPlan}
+            surgeMultiplier={surgeMultiplier}
+            whatIfResult={whatIfResult}
+            onChangeSurgeMultiplier={handleChangeSurgeMultiplier}
           />
         </main>
       </div>

@@ -34,7 +34,8 @@ function NotificationBell({
 
     const topAlert = criticalCells[0] || null;
     const payload = {
-      channel: "DISCORD",
+      cell_name: topAlert?.cell_name || "SIM-02-11-CTO",
+      channel: "discord",
       province_code: selectedProvince,
       critical_count: criticalCells.length,
       cells: criticalCells.slice(0, 5).map((c) => ({
@@ -53,7 +54,7 @@ function NotificationBell({
 
     try {
       const sendFn =
-        apiService["sendDiscordAlert"] || apiService["triggerDiscordAlert"];
+        apiService.dispatchAlertWebhook || apiService.sendAlertWebhook;
       if (typeof sendFn === "function") {
         const res = await sendFn(payload);
         const msg =

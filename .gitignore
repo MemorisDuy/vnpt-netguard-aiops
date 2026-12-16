@@ -1,3 +1,5 @@
 *.zip
 *__pycache__*
 .venv/
+.env
+backend-service/.env

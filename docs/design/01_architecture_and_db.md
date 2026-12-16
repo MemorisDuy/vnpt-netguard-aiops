@@ -229,3 +229,11 @@ sequenceDiagram
   2. Chuyển tiếp chuỗi 12 giờ sang `ai-service` (`POST /predict/time-to-breach`) với giới hạn chờ `3000ms` (`AbortController`).
   3. Nếu `ai-service` ngoại tuyến hoặc quá thời gian chờ, chạy bộ hồi quy tuyến tính ngay trên Node.js (`Fallback_Linear_Regression_Node`) để trả đầy đủ `series_12h`, `hours_to_breach`, `t_plus_1h`, `t_plus_3h`, `severity` (`CRITICAL` <= 2h, `WARNING` <= 6h, `SAFE`).
 - **Bàn giao Đợt 3 Tuần 7:** Đỗ Ngọc Lân bổ sung `getTimeToBreach(cellName)` vào `frontend-webgis/src/services/api.js` và Minh Trường vẽ đồng hồ đếm ngược kèm biểu đồ KPI 12 giờ (`Recharts`).
+
+---
+
+## 7. Chuẩn bị Tích hợp Gộp Tuần 8-9 (#9 SON, #5a Chuông/Discord, #2b XAI, #3 What-If)
+
+- **Cấu hình môi trường mẫu (`backend-service/.env.example`):** Bổ sung đầy đủ biến `PORT`, `DB_*`, `AI_SERVICE_URL`, `DISCORD_WEBHOOK_URL` và `VIBER_BOT_TOKEN` (tuyệt đối không đưa Webhook URL thật vào Git).
+- **Đồng bộ state Frontend (`frontend-webgis/src/App.jsx`):** Khai báo sẵn các state `autoScanAlerts`, `activeSonPlan`, `xaiData`, `surgeMultiplier`, `whatIfResult` kèm hàm `handleShowSonOnMap`, `handleSelectAlertCell`, `handleChangeSurgeMultiplier` và truyền props xuống `Sidebar` / `MapContainer` với cơ chế kiểm tra an toàn trước khi Đợt 2 hoàn tất `api.js`.
+- **Chờ gắn route Backend (`backend-service/server.js`):** Ngay khi Võ Anh Thao hoàn thành `alertRoutes.js` (`/api/alerts/*`) và `simulationRoutes.js` (`/api/analytics/xai/:cellName`, `/api/simulation/what-if`), sẽ gắn route vào `server.js` và chạy kiểm thử tích hợp tổng thể.

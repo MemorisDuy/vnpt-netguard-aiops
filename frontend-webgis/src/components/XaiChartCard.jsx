@@ -127,8 +127,7 @@ function XaiChartCard({ station = null }) {
         return;
       }
 
-      const xaiFn =
-        apiService["getXaiExplanation"] || apiService["explainCellRisk"];
+      const xaiFn = apiService.getXaiExplain || apiService.fetchXaiExplain;
       if (typeof xaiFn !== "function") {
         if (!isCancelled) {
           setRemoteXai(null);

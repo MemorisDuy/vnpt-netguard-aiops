@@ -419,7 +419,7 @@ const Sidebar = ({
         return;
       }
       const surgeFn =
-        apiService["simulateWhatIfSurge"] || apiService["getWhatIfSurge"];
+        apiService.runWhatIfSimulation || apiService.simulateWhatIf;
       if (typeof surgeFn !== "function") {
         if (!isCancelled) setRemoteSurgeData(null);
         return;
@@ -456,8 +456,7 @@ const Sidebar = ({
         return;
       }
       if (!isCancelled) setSonPreviewActive(false);
-      const sonFn =
-        apiService["getSonRebalance"] || apiService["recommendSonRebalance"];
+      const sonFn = apiService.getSonPlan || apiService.fetchSonPlan;
       if (typeof sonFn !== "function") {
         if (!isCancelled) setRemoteSonData(null);
         return;
