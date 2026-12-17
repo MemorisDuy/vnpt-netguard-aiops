@@ -77,7 +77,7 @@ export const VNPT_A4_DICTIONARY = {
 // Khởi tạo Axios Instance dùng chung cho toàn bộ Frontend WebGIS
 const apiClient = axios.create({
     baseURL: API_BASE_URL,
-    timeout: 10000,
+    timeout: 20000,
     headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json'
@@ -2561,6 +2561,7 @@ export const dispatchAlertWebhook = async (payload = {}) => {
         severity: String(safePayload.severity || 'CRITICAL').toUpperCase(),
         diagnosis: safePayload.diagnosis || null,
         channel: String(safePayload.channel || 'DISCORD').toUpperCase(),
+        dry_run: typeof safePayload.dry_run === 'boolean' ? safePayload.dry_run : true,
         title:
             safePayload.title ||
             safePayload.title_vn ||
@@ -2766,7 +2767,7 @@ export const fetchXaiExplain = getXaiExplain;
  * ------------------------------------------------------------------------------
  * 22. TÍNH NĂNG #3 (TUẦN 8): GIẢ LẬP ĐỘT BIẾN LƯU LƯỢNG WHAT-IF (x1.5, x3, x5)
  * ------------------------------------------------------------------------------
- * Gọi API: POST /api/analytics/what-if
+ * Gọi API: POST /api/simulation/what-if
  * Body JSON: { multiplier, province }
  * Tự động chạy mô phỏng dự phòng 33 Cell khớp hợp đồng ai-service/what_if_simulator.py khi tắt Backend.
  */
@@ -2870,7 +2871,7 @@ const buildOfflineWhatIfResponse = ({ multiplier = 1.5, province = 'ALL', cells 
 
 /**
  * Chạy kịch bản giả lập đột biến lưu lượng Lễ Tết / Sự kiện (What-If x1.5, x3.0, x5.0).
- * Gọi API: POST /api/analytics/what-if
+ * Gọi API: POST /api/simulation/what-if
  *
  * @param {Object} params - { multiplier = 1.5, province = 'ALL', cells = null }
  */
@@ -2892,7 +2893,7 @@ export const runWhatIfSimulation = async ({ multiplier = 1.5, province = 'ALL', 
     };
 
     try {
-        const response = await apiClient.post('/analytics/what-if', requestBody);
+        const response = await apiClient.post('/simulation/what-if', requestBody);
         return {
             ...response.data,
             is_fallback: false

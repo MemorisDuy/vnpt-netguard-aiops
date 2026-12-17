@@ -5,11 +5,51 @@
 // ==============================================================================
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import * as apiService from "../services/api";
 import NotificationBell from "./NotificationBell";
 import TimeToBreachCard from "./TimeToBreachCard";
 import XaiChartCard from "./XaiChartCard";
 import "./Sidebar.css";
+
+// Từ điển giải thích 7 cờ lỗi A4 bằng tiếng Việt phổ thông + hướng xử lý ngay trên giao diện
+const A4_FLAG_PLAIN_EXPLAIN = {
+  A4_rrcincrease: {
+    nameVn: "Tăng đột biến kết nối (RRC)",
+    what: "Nhiều máy điện thoại cùng lúc xin kết nối vào cột sóng (giờ cao điểm/đông người).",
+    fix: "Theo dõi tải hoặc bật gợi ý San tải (SON) chuyển bớt sang trạm hàng xóm.",
+  },
+  A4_rrcfailure: {
+    nameVn: "Lỗi bắt tay kết nối sóng (RRC Failure)",
+    what: "Điện thoại bấm gọi hoặc vào mạng bị kẹt ngay bước đầu xin vào ăng-ten.",
+    fix: "Kiểm tra lại hướng phát sóng ăng-ten hoặc tinh chỉnh tham số từ xa.",
+  },
+  A4_s1signallingfailure: {
+    nameVn: "Lỗi đường truyền về lõi (S1 Signalling)",
+    what: "Đường truyền kết nối từ cột phát sóng về trung tâm bị trục trặc (thường dính cả 3 hướng).",
+    fix: "Kiểm tra cáp quang, thiết bị truyền dẫn hoặc nguồn điện tại trạm BTS.",
+  },
+  A4_erabfailure: {
+    nameVn: "Lỗi cấp luồng dữ liệu 4G (E-RAB Failure)",
+    what: "Cột sóng đã nhận điện thoại nhưng không mở được luồng truyền data.",
+    fix: "Giải phóng kết nối treo và chỉnh lại cấu hình luồng dữ liệu từ xa.",
+  },
+  A4_hoprepfailure: {
+    nameVn: "Lỗi chuẩn bị chuyển vùng (HO Prep)",
+    what: "Khách đang di chuyển giữa 2 trạm nhưng trạm kế bên chưa sẵn sàng nhận sóng.",
+    fix: "Kiểm tra trạm hàng xóm lân cận và tối ưu danh sách chuyển vùng.",
+  },
+  A4_hoexefailure: {
+    nameVn: "Lỗi chuyển vùng giữa chừng (HO Exe)",
+    what: "Đang chuyển sóng qua trạm kế bên khi đi đường thì bị rớt kết nối.",
+    fix: "Điều chỉnh góc nghiêng ăng-ten hoặc ngưỡng chuyển vùng (Handover).",
+  },
+  A4_erabrelabnormal: {
+    nameVn: "Rớt mạng bất thường (E-RAB Drop)",
+    what: "Khách đang gọi hoặc lướt web bình thường nhưng bị rớt đột ngột giữa chừng.",
+    fix: "Kiểm tra nhiễu sóng vô tuyến, công suất phát hoặc tình trạng nghẽn tải.",
+  },
+};
 
 // Danh sách các nút lọc theo Tỉnh (CTO - Cần Thơ, BTE - Bến Tre, AGG - An Giang, HCM - TP.HCM)
 const PROVINCE_OPTIONS = [
@@ -397,6 +437,7 @@ const Sidebar = ({
   const [remoteSurgeData, setRemoteSurgeData] = useState(null);
   const [remoteSonData, setRemoteSonData] = useState(null);
   const [sonPreviewActive, setSonPreviewActive] = useState(false);
+  const [isDetailExpanded, setIsDetailExpanded] = useState(false);
 
   const activeSurge = surgeMultiplier !== undefined ? surgeMultiplier : localSurgeMultiplier;
 
@@ -670,9 +711,13 @@ const Sidebar = ({
           </button>
         ))}
       </div>
+      <div className="inline-plain-hint" style={{ padding: "0 14px 4px" }}>
+        <b>Vận hành (A1_rule_vh - Đỏ):</b> Mất sóng, gọi không được, rớt cuộc gọi (tụt CSSR / tăng Drop).<br />
+        <b>Kỹ thuật (A1_rule_kt - Cam):</b> Quá tải lưu lượng, mạng 4G chậm/xoay vòng (giảm Throughput).
+      </div>
             {/* 4b. Thanh Gia lap dot bien luu luong Le Tet / Su kien (#3: 1x | x1.5 | x3 | x5) */}
       <div className="surge-bar-wrap">
-        <span className="surge-bar-label">Giả lập Lễ Tết:</span>
+        <span className="surge-bar-label">Giả lập Lễ Tết (What-If #3):</span>
         <div className="surge-btn-group">
           {SURGE_OPTIONS.map((opt) => (
             <button
@@ -684,6 +729,9 @@ const Sidebar = ({
               {opt.label}
             </button>
           ))}
+        </div>
+        <div className="inline-plain-hint">
+          <b>Là gì:</b> Thử tăng lượng khách x1.5–x5 lần (như Giao thừa) xem trạm nào dễ sập để chuẩn bị xe phát sóng hoặc san tải trước.
         </div>
       </div>
 
@@ -773,8 +821,9 @@ const Sidebar = ({
           </section>
         )}
                {/* PANEL CHẨN ĐOÁN NGUYÊN NHÂN LỖI CELL (#8 + PLAYBOOK #2a + TIME-TO-BREACH #7) */}
-        {selectedStation && (
-          <div className="selected-cell-detail-stack">
+        {selectedStation && (() => {
+          const detailContent = (
+          <div className={`selected-cell-detail-stack ${isDetailExpanded ? "is-expanded" : ""}`}>
             <section className="diagnosis-panel">
               <div className="diagnosis-panel-header">
                 <div>
@@ -793,15 +842,28 @@ const Sidebar = ({
                     </strong>
                   </div>
                 </div>
-                {onClearSelectedStation && (
+                <div className="diagnosis-header-actions">
                   <button
                     type="button"
-                    className="diagnosis-close-btn"
-                    onClick={onClearSelectedStation}
+                    className="detail-expand-btn"
+                    onClick={() => setIsDetailExpanded((prev) => !prev)}
+                    title={isDetailExpanded ? "Thu gọn về thanh bên" : "Phóng lớn toàn bộ thông tin Cell"}
                   >
-                    Đóng
+                    {isDetailExpanded ? "✕ Thu gọn" : "⛶ Phóng lớn"}
                   </button>
-                )}
+                  {onClearSelectedStation && (
+                    <button
+                      type="button"
+                      className="diagnosis-close-btn"
+                      onClick={() => {
+                        setIsDetailExpanded(false);
+                        onClearSelectedStation();
+                      }}
+                    >
+                      Đóng
+                    </button>
+                  )}
+                </div>
               </div>
 
               {diagnosisLoading && (
@@ -946,14 +1008,30 @@ const Sidebar = ({
                       </ol>
                     </div>
 
-                    {/* Danh sách cờ A4 phát hiện trên Cell nếu có */}
+                    {/* Danh sách cờ A4 phát hiện trên Cell: luôn hiển thị rõ ràng Là lỗi gì & Cách xử lý */}
                     {Array.isArray(diagnosisData.a4_flags) && diagnosisData.a4_flags.length > 0 && (
-                      <div className="diagnosis-flags-row">
-                        {diagnosisData.a4_flags.map((flag) => (
-                          <span key={flag} className="diag-flag-pill">
-                            {flag}
-                          </span>
-                        ))}
+                      <div className="a4-inline-explain-box">
+                        <div className="a4-inline-explain-title">
+                          Cờ bất thường Tầng 2 ({diagnosisData.a4_flags.length} lỗi A4 kéo dài 6–8h) &amp; Cách xử lý:
+                        </div>
+                        <div className="diagnosis-flags-row">
+                          {diagnosisData.a4_flags.map((flag) => (
+                            <span key={flag} className="diag-flag-pill">
+                              {flag}
+                            </span>
+                          ))}
+                        </div>
+                        <ul className="a4-inline-explain-list">
+                          {diagnosisData.a4_flags.map((flag) => {
+                            const info = A4_FLAG_PLAIN_EXPLAIN[flag];
+                            if (!info) return null;
+                            return (
+                              <li key={`${flag}-desc`}>
+                                <b>{info.nameVn} ({flag}):</b> {info.what} <i>Cách xử lý: {info.fix}</i>
+                              </li>
+                            );
+                          })}
+                        </ul>
                       </div>
                     )}
                   </div>
@@ -961,15 +1039,15 @@ const Sidebar = ({
               })()}
             </section>
 
-            {/* Thẻ đồng hồ Time-to-Breach và biểu đồ xu hướng KPI 12 giờ (#7) */}
-            <TimeToBreachCard ttbData={ttbData} loading={ttbLoading} />
-          </div>
-        )}
-            {/* Biểu đồ cột ngang giải thích quyết định AI - XAI (#2b) */}
-            <XaiChartCard station={selectedStation} />
+            <div className="detail-right-col">
+              {/* Thẻ đồng hồ Time-to-Breach và biểu đồ xu hướng KPI 12 giờ (#7) */}
+              <TimeToBreachCard ttbData={ttbData} loading={ttbLoading} />
 
-                     {/* Mục Đề xuất San tải AI (SON) - Bảng Before vs After (#9) */}
-                    {sonData && (
+              {/* Biểu đồ cột ngang giải thích quyết định AI - XAI (#2b) */}
+              <XaiChartCard station={selectedStation} />
+
+              {/* Mục Đề xuất San tải AI (SON) - Bảng Before vs After (#9) */}
+              {sonData && (
                       <div className="son-panel-box">
                         <div className="son-panel-header">
                           <strong>Đề xuất San tải AI (SON - #9)</strong>
@@ -980,6 +1058,9 @@ const Sidebar = ({
                           )}
                         </div>
                         <p className="son-reason">{sonData.reason_vn}</p>
+                        <div className="inline-plain-hint" style={{ marginBottom: "6px" }}>
+                          <b>SON (Tự động san tải):</b> Chuyển bớt 20–30% khách sang trạm hàng xóm đang rảnh. <b>Before</b> = Trước khi san | <b>After</b> = Sau khi san tải.
+                        </div>
 
                         {sonData.recommended_target_cell && (
                           <>
@@ -1034,10 +1115,54 @@ const Sidebar = ({
                         )}
                       </div>
                     )}
+            </div>
+          </div>
+          );
+
+          if (!isDetailExpanded) {
+            return detailContent;
+          }
+
+          return createPortal(
+            <div
+              className="detail-expand-overlay"
+              role="dialog"
+              aria-modal="true"
+              onClick={() => setIsDetailExpanded(false)}
+            >
+              <div
+                className="detail-expand-modal"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="detail-expand-topbar">
+                  <div>
+                    <span className="detail-expand-badge">CHẾ ĐỘ XEM MỞ RỘNG · CHI TIẾT CELL &amp; AI</span>
+                    <strong className="detail-expand-cellname">
+                      {diagnosisData?.cell_name || selectedStation.cell_name || selectedStation.station_code}
+                    </strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="detail-expand-close-x"
+                    onClick={() => setIsDetailExpanded(false)}
+                    title="Đóng chế độ phóng lớn"
+                  >
+                    ✕
+                  </button>
+                </div>
+                {detailContent}
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
 
         {/* TAB 1 (MỚI #4): Bảng xếp hạng ưu tiên cứu hỏa P1 (Đỏ) / P2 (Cam) / P3 (Vàng) */}
         {activeTab === "priority" && (
           <section className="sidebar-section">
+            <div className="inline-plain-hint" style={{ marginBottom: "6px" }}>
+              <b>Thứ tự cứu hỏa theo thuê bao ảnh hưởng:</b> <b>P1 (Đỏ)</b> = Cứu gấp SLA 2h · <b>P2 (Cam)</b> = Sửa trong 4h · <b>P3 (Vàng)</b> = Theo dõi 8h.
+            </div>
             <div className="priority-filter-bar">
               {PRIORITY_TIER_OPTIONS.map((opt) => (
                 <button
@@ -1213,13 +1338,22 @@ const Sidebar = ({
                   const isFieldAction = String(item.noc_action || "")
                     .toLowerCase()
                     .includes("hiện trường");
+                  const info = A4_FLAG_PLAIN_EXPLAIN[item.flag];
                   return (
                     <div
                       key={item.flag}
                       className={`a4-flag-row ${item.cell_count > 0 ? "has-error" : ""}`}
                     >
                       <div className="a4-flag-main">
-                        <span className="a4-flag-label">{item.label}</span>
+                        <span className="a4-flag-label">
+                          {info ? `${info.nameVn} (${item.flag})` : item.label}
+                        </span>
+                        {info && (
+                          <span className="a4-flag-explain-sub">
+                            <b>Là gì:</b> {info.what} <br />
+                            <b>Cách xử lý:</b> {info.fix}
+                          </span>
+                        )}
                         <span
                           className={`a4-action-tag ${
                             isFieldAction ? "action-field" : "action-remote"

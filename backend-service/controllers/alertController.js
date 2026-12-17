@@ -183,9 +183,19 @@ const dispatchAlert = async (req, res) => {
     try {
         const {
             cell_name,
+            node_name,
+            province_code,
             priority_tier,
             priority_score,
             severity,
+            department,
+            diagnosis,
+            message,
+            latitude,
+            longitude,
+            google_maps_url,
+            critical_count,
+            cells,
             channel = 'DISCORD',
             dry_run = true
         } = req.body || {};
@@ -245,9 +255,19 @@ const dispatchAlert = async (req, res) => {
 
         const alert = {
             cell_name,
+            node_name,
+            province_code,
             priority_tier,
             priority_score,
-            severity
+            severity,
+            department,
+            diagnosis,
+            message,
+            latitude,
+            longitude,
+            google_maps_url,
+            critical_count,
+            cells
         };
 
         const result = normalizedChannel === 'DISCORD'

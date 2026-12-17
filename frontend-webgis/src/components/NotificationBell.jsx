@@ -33,10 +33,38 @@ function NotificationBell({
     setSendFeedback(null);
 
     const topAlert = criticalCells[0] || null;
+    const deptText = topAlert?.department || (String(topAlert?.a1_rule_group || "").toLowerCase().includes("vh") ? "Phòng Vận hành (xử lý từ xa)" : "Phòng Kỹ thuật (kiểm tra hiện trường)");
+    const hasCoords = Number.isFinite(Number(topAlert?.latitude)) && Number.isFinite(Number(topAlert?.longitude));
+    const mapsLink = hasCoords
+      ? `https://www.google.com/maps/dir/?api=1&destination=${topAlert.latitude},${topAlert.longitude}`
+      : null;
+
+    const provinceNames = {
+      HCM: "TP. Hồ Chí Minh",
+      CTO: "Cần Thơ",
+      BTE: "Bến Tre",
+      AGG: "An Giang",
+    };
+    const provLabel = provinceNames[String(topAlert?.province_code || selectedProvince || "").toUpperCase()] || (topAlert?.province_code || "VNPT Miền Nam");
+    const cssrVal = topAlert?.cssr != null ? `${Number(topAlert.cssr).toFixed(1)}%` : null;
+    const dropVal = topAlert?.service_drop_all != null ? `${Number(topAlert.service_drop_all).toFixed(1)}%` : null;
+    const kpiPlainText = cssrVal || dropVal
+      ? `Hiện chất lượng kết nối đạt ${cssrVal || "thấp"} và tỷ lệ rớt mạng đang ở mức ${dropVal || "cao"} — người dùng gần khu vực này có thể bị rớt cuộc gọi hoặc vào mạng chậm.`
+      : `Khu vực phủ sóng của trạm này đang có dấu hiệu nghẽn hoặc chập chờn — người dùng đứng gần có thể bị chậm mạng hoặc rớt cuộc gọi.`;
+
     const payload = {
       cell_name: topAlert?.cell_name || "SIM-02-11-CTO",
+      node_name: topAlert?.node_name || null,
+      province_code: topAlert?.province_code || selectedProvince,
+      priority_tier: topAlert?.priority || topAlert?.priority_tier || "P1",
+      priority_score: topAlert?.priority_score ?? null,
+      severity: topAlert?.severity || "CRITICAL",
+      department: deptText,
+      latitude: topAlert?.latitude ?? null,
+      longitude: topAlert?.longitude ?? null,
+      google_maps_url: mapsLink,
       channel: "discord",
-      province_code: selectedProvince,
+      dry_run: false,
       critical_count: criticalCells.length,
       cells: criticalCells.slice(0, 5).map((c) => ({
         cell_name: c.cell_name,
@@ -47,9 +75,9 @@ function NotificationBell({
         latitude: c.latitude,
         longitude: c.longitude,
       })),
-      summary: topAlert
-        ? `Canh bao NOC: ${criticalCells.length} Cell P1/CRITICAL (uu tien cao nhat: ${topAlert.cell_name}).`
-        : "Khong co Cell P1/CRITICAL can canh bao.",
+      message: topAlert
+        ? `Hệ thống phát hiện ${criticalCells.length} điểm phát sóng đang gặp sự cố nghiêm trọng tại khu vực ${provLabel} (nặng nhất là trạm ${topAlert.node_name || topAlert.cell_name}). ${kpiPlainText}`
+        : "Hiện không có điểm phát sóng nào gặp sự cố nghiêm trọng.",
     };
 
     try {

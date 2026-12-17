@@ -4,8 +4,9 @@
  * ============================================================================== */
 
 .sidebar-container {
-  width: 342px;
+  width: 430px;
   height: 100vh;
+  overflow-y: auto;
   background: linear-gradient(180deg, #070f1e 0%, #050a14 100%);
   color: #f8fafc;
   display: flex;
@@ -18,9 +19,21 @@
   z-index: 15;
 }
 
+.sidebar-container::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-container::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 999px;
+}
+
 .sidebar-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   padding: 12px 14px 10px;
-  background: linear-gradient(135deg, rgba(13, 27, 54, 0.95), rgba(15, 38, 82, 0.85));
+  background: linear-gradient(135deg, #0d1b36, #0f2652);
   border-bottom: 1px solid rgba(56, 189, 248, 0.18);
 }
 
@@ -314,9 +327,9 @@
 
 /* Vùng cuộn chung chứa Cụm Tầng 3, Thống kê A4 và Danh sách Cell */
 .sidebar-scroll-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px 14px 20px;
+  flex: none;
+  overflow-y: visible;
+  padding: 12px 14px 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1535,4 +1548,232 @@
 .son-map-btn.active {
   background: #16a34a;
   color: #ffffff;
+}
+
+/* ==============================================================================
+ * CHẾ ĐỘ PHÓNG LỚN CHI TIẾT CELL (MODAL FULL-VIEW DỄ ĐỌC KHI KIỂM TRA / DEMO)
+ * ============================================================================== */
+.diagnosis-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.detail-expand-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(14, 165, 233, 0.16);
+  color: #38bdf8;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.detail-expand-btn:hover {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.detail-expand-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(2, 6, 23, 0.8);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.detail-expand-modal {
+  width: min(1160px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #0b1324;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  padding: 16px 20px 20px;
+}
+
+.detail-expand-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #1e293b;
+}
+
+.detail-expand-badge {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #38bdf8;
+  margin-bottom: 2px;
+}
+
+.detail-expand-cellname {
+  font-size: 1.05rem;
+  color: #f8fafc;
+}
+
+.detail-expand-close-x {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.detail-expand-close-x:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.selected-cell-detail-stack.is-expanded {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.detail-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (max-width: 900px) {
+  .selected-cell-detail-stack.is-expanded {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Chú thích tiếng Việt phổ thông hiển thị trực tiếp ngay tại chỗ */
+.inline-plain-hint {
+  margin-top: 4px;
+  font-size: 0.67rem;
+  line-height: 1.35;
+  color: #94a3b8;
+}
+
+.a4-inline-explain-box {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid #1e293b;
+}
+
+.a4-inline-explain-title {
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: #7dd3fc;
+  margin-bottom: 6px;
+}
+
+.a4-inline-explain-list {
+  margin: 6px 0 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.69rem;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
+.a4-inline-explain-list b {
+  color: #f8fafc;
+}
+
+.a4-inline-explain-list i {
+  color: #86efac;
+  font-style: normal;
+}
+
+.a4-flag-explain-sub {
+  display: block;
+  font-size: 0.66rem;
+  line-height: 1.35;
+  color: #94a3b8;
+  margin: 2px 0 4px;
+}
+
+/* ==============================================================================
+ * NÚT DẤU CHẤM HỎI (?) GIẢI THÍCH CHI TIẾT KHÔNG LÀM DÀI GIAO DIỆN
+ * ============================================================================== */
+.infotip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 5px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  background: rgba(14, 165, 233, 0.16);
+  color: #38bdf8;
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  vertical-align: middle;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.infotip-btn:hover {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.infotip-popover {
+  position: fixed;
+  z-index: 10050;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #0b1324;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  color: #e2e8f0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  pointer-events: auto;
+}
+
+.infotip-title {
+  font-weight: 800;
+  color: #38bdf8;
+  margin-bottom: 5px;
+  font-size: 0.76rem;
+}
+
+.infotip-row {
+  margin-top: 3px;
+}
+
+.infotip-row b {
+  color: #f8fafc;
+}
+
+.infotip-fix b {
+  color: #4ade80;
 }

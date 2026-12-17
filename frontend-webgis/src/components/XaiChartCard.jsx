@@ -174,6 +174,9 @@ function XaiChartCard({ station = null }) {
         <div>
           <div className="xai-kicker">GIẢI THÍCH QUYẾT ĐỊNH AI - XAI (#2b)</div>
           <h4 className="xai-title">Tỷ trọng % đóng góp từng KPI vào rủi ro</h4>
+          <div className="inline-plain-hint">
+            <b>Giải thích:</b> Cho biết yếu tố nào (Tải %, Lỗi A1/A4, CSSR, Service Drop) làm trạm dễ sập. <b>Cột Đỏ</b> = Kéo rủi ro tăng lên; <b>Cột Xanh</b> = Giúp mạng ổn định. Nhìn cột đỏ dài nhất để biết cần san tải hay sửa sóng.
+          </div>
         </div>
         <span className="xai-score-badge">{xai.ai_risk_score}/100</span>
       </div>

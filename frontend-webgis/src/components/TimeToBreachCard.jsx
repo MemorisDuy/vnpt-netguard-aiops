@@ -156,6 +156,9 @@ function TimeToBreachCard({ ttbData = null, loading = false }) {
         <div>
           <div className="ttb-kicker">DỰ BÁO TIME-TO-BREACH &amp; KPI 12 GIỜ (#7)</div>
           <h4 className="ttb-title">Thời gian dự kiến chạm ngưỡng sự cố</h4>
+          <div className="inline-plain-hint">
+            <b>Giải thích:</b> AI xem lịch sử 12h qua để đếm ngược còn bao lâu (<b>T+1h</b> = sau 1 giờ, <b>T+3h</b> = sau 3 giờ) trạm chạm ngưỡng lỗi. <b>CRITICAL</b> = Nguy kịch (xử lý ngay), <b>WARNING</b> = Sắp lỗi, <b>SAFE</b> = An toàn.
+          </div>
         </div>
         <span className={`ttb-status-badge ${conclusion.badgeClass}`}>
           {conclusion.badgeText}
