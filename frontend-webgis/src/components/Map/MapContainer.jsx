@@ -6,7 +6,7 @@
 // Bổ sung Tuần 7: Domino Flow Layer
 // ==============================================================================
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 
 import {
   MapContainer as LeafletMap,
@@ -1439,7 +1439,7 @@ function MapContainer({
 }
 
 // Xuất component để sử dụng trong App.jsx.
-export default MapContainer;
+export default memo(MapContainer);
 
 // ==============================================================================
 // KẾT THÚC COMPONENT MAP CONTAINER

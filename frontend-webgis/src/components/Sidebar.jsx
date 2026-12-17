@@ -740,28 +740,40 @@ const Sidebar = ({
         <button
           type="button"
           className={`sidebar-tab-btn ${activeTab === "priority" ? "active" : ""}`}
-          onClick={() => setActiveTab("priority")}
+          onClick={() => {
+            setActiveTab("priority");
+            if (onClearSelectedStation) onClearSelectedStation();
+          }}
         >
           Ưu tiên <span className="tab-badge">{priorityList.length}</span>
         </button>
         <button
           type="button"
           className={`sidebar-tab-btn ${activeTab === "cells" ? "active" : ""}`}
-          onClick={() => setActiveTab("cells")}
+          onClick={() => {
+            setActiveTab("cells");
+            if (onClearSelectedStation) onClearSelectedStation();
+          }}
         >
           Cell &amp; AI <span className="tab-badge">{stations.length}</span>
         </button>
         <button
           type="button"
           className={`sidebar-tab-btn ${activeTab === "clusters" ? "active" : ""}`}
-          onClick={() => setActiveTab("clusters")}
+          onClick={() => {
+            setActiveTab("clusters");
+            if (onClearSelectedStation) onClearSelectedStation();
+          }}
         >
           Cụm Tầng 3 <span className="tab-badge">{clusters.length}</span>
         </button>
         <button
           type="button"
           className={`sidebar-tab-btn ${activeTab === "a4" ? "active" : ""}`}
-          onClick={() => setActiveTab("a4")}
+          onClick={() => {
+            setActiveTab("a4");
+            if (onClearSelectedStation) onClearSelectedStation();
+          }}
         >
           Lỗi A4 <span className="tab-badge">{a4List.length}</span>
         </button>

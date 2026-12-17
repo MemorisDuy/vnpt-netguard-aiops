@@ -132,16 +132,11 @@
 }
 
 .fiber-data-flow {
-  animation: fiberFlowAnim 1.4s linear infinite;
-  filter: drop-shadow(
-    0 0 6px rgba(56, 189, 248, 0.85)
-  );
+  stroke-opacity: 0.9;
 }
 
 .fiber-backbone-glow {
-  filter: drop-shadow(
-    0 0 10px rgba(56, 189, 248, 0.55)
-  );
+  stroke-opacity: 0.75;
 }
 
 
@@ -362,13 +357,12 @@
   max-width: 340px;
   padding: 8px 12px;
   border-radius: 10px;
-  background: rgba(15, 23, 42, 0.92);
+  background: rgba(15, 23, 42, 0.96);
   border: 1px solid rgba(56, 189, 248, 0.45);
   color: #e2e8f0;
   font-size: 11px;
   line-height: 1.4;
   box-shadow: 0 8px 24px rgba(2, 6, 23, 0.55);
-  backdrop-filter: blur(8px);
   pointer-events: auto;
 }
 

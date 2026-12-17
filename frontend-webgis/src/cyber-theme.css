@@ -180,15 +180,11 @@
   z-index: 250;
   pointer-events: none;
   border-radius: 50%;
-  will-change: transform;
-  background: conic-gradient(
-    from 0deg,
-    rgba(0, 229, 160, 0) 0deg,
-    rgba(0, 229, 160, 0) 325deg,
-    rgba(0, 229, 160, 0.07) 348deg,
-    rgba(0, 229, 160, 0.18) 360deg
+  background: radial-gradient(
+    circle,
+    rgba(0, 229, 160, 0.04) 0%,
+    rgba(0, 229, 160, 0) 68%
   );
-  animation: cyRadar 10s linear infinite;
 }
 
 .map-legend {
