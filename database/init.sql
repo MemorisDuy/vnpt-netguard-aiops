@@ -140,7 +140,7 @@ VALUES
 -- Cần Thơ (CTO) - 2 trạm gần nhau (~0.96 km) phục vụ gom cụm suy giảm không gian
 ('SIM-01', 'SIM-01-11-SMA', 910000, 11, 'CAN THO', 'CTO', 10.045000, 105.746000, 90.8, 6.7, 5.8, 95.0, 25.4, 68.0, 'A1_rule_vh', ARRAY['A4_rrcfailure', 'A4_erabrelabnormal'], TRUE),
 ('SIM-01', 'SIM-01-12-SMA', 910000, 12, 'CAN THO', 'CTO', 10.045000, 105.746000, 93.2, 5.4, 4.9, 8.1, 18.2, 45.0, 'A1_rule_vh', ARRAY['A4_s1signallingfailure', 'A4_erabfailure'], TRUE),
-('SIM-01', 'SIM-01-13-SMA', 910000, 13, 'CAN THO', 'CTO', 10.045000, 105.746000, 99.4, 0.4, 3.6, 102.0, 46.5, 101.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-01', 'SIM-01-13-SMA', 910000, 13, 'CAN THO', 'CTO', 10.045000, 105.746000, 99.4, 0.4, 3.6, 24.0, 46.5, 101.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
 ('SIM-02', 'SIM-02-11-CTO', 910001, 11, 'CAN THO', 'CTO', 10.053000, 105.750000, 92.1, 5.9, 6.1, 90.0, 22.8, 61.0, 'A1_rule_vh', ARRAY['A4_rrcfailure'], TRUE),
 ('SIM-02', 'SIM-02-12-CTO', 910001, 12, 'CAN THO', 'CTO', 10.053000, 105.750000, 98.0, 1.3, 4.4, 480.0, 16.5, 38.0, 'A1_rule_kt', ARRAY['A4_rrcincrease'], TRUE),
 ('SIM-02', 'SIM-02-13-CTO', 910001, 13, 'CAN THO', 'CTO', 10.053000, 105.750000, 99.6, 0.3, 3.8, 99.5, 49.0, 103.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
@@ -164,7 +164,7 @@ VALUES
 -- TP. Hồ Chí Minh (HCM) - 2 trạm
 ('SIM-07', 'SIM-07-11-HCM', 910006, 11, 'TP. HO CHI MINH', 'HCM', 10.776000, 106.700000, 90.2, 7.1, 8.4, 86.0, 23.0, 62.0, 'A1_rule_vh', ARRAY['A4_rrcfailure', 'A4_s1signallingfailure'], TRUE),
 ('SIM-07', 'SIM-07-12-HCM', 910006, 12, 'TP. HO CHI MINH', 'HCM', 10.776000, 106.700000, 97.4, 1.9, 9.2, 510.0, 15.0, 28.0, 'A1_rule_kt', ARRAY['A4_rrcincrease', 'A4_hoprepfailure'], TRUE),
-('SIM-07', 'SIM-07-13-HCM', 910006, 13, 'TP. HO CHI MINH', 'HCM', 10.776000, 106.700000, 99.5, 0.4, 6.8, 104.0, 51.0, 105.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
+('SIM-07', 'SIM-07-13-HCM', 910006, 13, 'TP. HO CHI MINH', 'HCM', 10.776000, 106.700000, 99.5, 0.4, 6.8, 18.0, 51.0, 105.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
 ('SIM-08', 'SIM-08-11-HCM', 910007, 11, 'TP. HO CHI MINH', 'HCM', 10.782000, 106.707000, 99.3, 0.5, 7.1, 101.5, 49.5, 103.0, 'NORMAL', ARRAY[]::TEXT[], FALSE),
 ('SIM-08', 'SIM-08-12-HCM', 910007, 12, 'TP. HO CHI MINH', 'HCM', 10.782000, 106.707000, 99.1, 0.6, 6.5, 99.0, 47.2, 99.5, 'NORMAL', ARRAY[]::TEXT[], FALSE),
 ('SIM-08', 'SIM-08-13-HCM', 910007, 13, 'TP. HO CHI MINH', 'HCM', 10.782000, 106.707000, 99.7, 0.3, 5.9, 98.0, 52.4, 106.0, 'NORMAL', ARRAY[]::TEXT[], FALSE)
