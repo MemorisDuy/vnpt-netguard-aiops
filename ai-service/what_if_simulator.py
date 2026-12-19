@@ -8,12 +8,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 import pandas as pd
 
 DEFAULT_SNAPSHOT_PATH = Path(__file__).resolve().parent / "data" / "vnpt_cell_snapshot_cqi_v2.csv"
 
 
-def _to_float(value: object, default: float = 0.0) -> float:
+def _to_float(value: Any, default: float = 0.0) -> float:
     try:
         num = float(value)
         return num if num == num else default

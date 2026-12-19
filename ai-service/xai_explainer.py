@@ -7,8 +7,10 @@
 
 from __future__ import annotations
 
+from typing import Any
 
-def _to_float(value: object, default: float = 0.0) -> float:
+
+def _to_float(value: Any, default: float = 0.0) -> float:
     """Chuyển đổi giá trị đầu vào sang float an toàn, tránh lỗi NaN/None."""
     try:
         num = float(value)
