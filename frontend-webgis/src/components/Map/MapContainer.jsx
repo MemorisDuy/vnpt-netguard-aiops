@@ -65,8 +65,8 @@ const DEFAULT_CENTER = [10.42, 106.08];
 
 const DEFAULT_ZOOM = 9;
 
-// Tuần 6: Ngưỡng zoom chuyển từ chấm Cell sang quạt phủ sóng.
-const SECTOR_MIN_ZOOM = 14;
+// Ngưỡng zoom hiển thị quạt phủ sóng (tự thu phóng kích thước trực quan từ mức 8 trở lên).
+const SECTOR_MIN_ZOOM = 8;
 
 // Tuần 7: Danh sách Domino mặc định.
 // Không tạo dữ liệu giả khi API chưa được tích hợp.
@@ -310,8 +310,12 @@ function MapContainer({
 
   // ==================== KẾT THÚC KẾT NỐI API DOMINO ====================
 
-  // Tuần 6: Quản lý lớp quạt phủ sóng Sector.
+  // Tuần 6: Quản lý lớp quạt phủ sóng Sector (mặc định BẬT để nổi bật mô hình 1 Trạm - 3 Cell 120°).
   const [showSectors, setShowSectors] =
+    useState(true);
+
+  // Cho phép thu gọn khung chú giải để không che khuất bản đồ khu vực Cần Thơ.
+  const [legendCollapsed, setLegendCollapsed] =
     useState(false);
 
   // Theo dõi mức zoom hiện tại.
@@ -410,14 +414,13 @@ function MapContainer({
       .map((cell) => [sectorCellKey(cell), cell])
   );
 
-  // Xác định Cell mới chuyển sang trạng thái suy giảm.
-  // Sử dụng ngưỡng thống nhất với mô hình What-If của nhóm.
+  // Xác định Cell mới chuyển sang trạng thái suy giảm (đồng bộ ngưỡng CONGESTION >= 120% VNPT).
   const isNewlyDegraded = (cell) =>
     Number(cell.cssr_before) >= 95 &&
-    Number(cell.load_before_pct) < 85 &&
+    Number(cell.load_before_pct) < 120 &&
     (
       Number(cell.cssr_after) < 95 ||
-      Number(cell.load_after_pct) >= 85
+      Number(cell.load_after_pct) >= 120
     );
 
   const sortedStations = [...stations].sort((a, b) => {
@@ -735,6 +738,8 @@ function MapContainer({
           onSelectStation={onSelectStation}
           onSectorData={setSectorData}
           refreshKey={dataSource}
+          simulatedByCell={simulatedByCell}
+          selectedCellKey={selectedStation ? sectorCellKey(selectedStation) : ""}
         />
 
         {/* ================================================================
@@ -886,14 +891,9 @@ function MapContainer({
           const newlyDegraded =
             simulation && isNewlyDegraded(simulation);
 
-          // Chỉ ẩn chấm Cell khi đã có quạt Sector hợp lệ.
-          // Giữ lại chấm Cell nếu API Sector lỗi hoặc thiếu dữ liệu.
-
-          // Giữ Marker giả lập để hiển thị màu rủi ro What-If.
-          // Không thay đổi logic Sector của chế độ bình thường.
+          // Chỉ ẩn chấm Cell khi đã có quạt Sector hợp lệ (SectorFanLayer đã đồng bộ màu What-If).
           if (
             showFans &&
-            !simulation &&
             sectorKeys.has(sectorCellKey(station))
           ) {
             return null;
@@ -1199,238 +1199,79 @@ function MapContainer({
           6. BẢNG CHÚ GIẢI RỦI RO BẢN ĐỒ
           ==================================================================== */}
 
-      <div className="map-legend">
+      <div className={`map-legend ${legendCollapsed ? "is-collapsed" : ""}`}>
 
-        <div className="legend-title">
-          CHÚ GIẢI RỦI RO VNPT NET
-        </div>
-
-        {/* Gộp tuần 8-9: Chú giải tia san tải SON (#9). */}
-        {activeSonPlan && (
-          <div className="legend-item">
-            <span
-              className="son-legend-line"
-              aria-hidden="true"
-            />
-
-            <span>
-              Tia xanh ngọc: Phương án san tải SON
-            </span>
+        <div className="legend-header-row">
+          <div className="legend-title">
+            CHÚ GIẢI BẢN ĐỒ NOC
           </div>
-        )}
-
-        {/* Chú giải vùng suy giảm giả lập What-If (#3). */}
-        {isWhatIf && (
-          <div className="legend-item">
-            <span
-              className="whatif-legend-dot"
-              aria-hidden="true"
-            />
-
-            <span>
-              Vòng nét đứt: Cell mới suy giảm giả lập
-            </span>
-          </div>
-        )}
-
-        {/* ==================================================================
-            6.1. CHÚ GIẢI QUẠT PHỦ SÓNG - TUẦN 6
-            Bổ sung diễn giải nghiệp vụ theo yêu cầu Tuần 7.
-            ================================================================== */}
-
-        {showSectors && (
-          <div
-            style={{
-              marginBottom: 8,
-              paddingBottom: 8,
-              borderBottom: "1px solid #64748b66",
-            }}
+          <button
+            type="button"
+            className="legend-toggle-btn"
+            onClick={() => setLegendCollapsed((prev) => !prev)}
+            title={legendCollapsed ? "Mở rộng chú giải" : "Thu gọn chú giải"}
           >
+            {legendCollapsed ? "Mở ▴" : "Thu gọn ▾"}
+          </button>
+        </div>
 
-            {/* Tiêu đề nhóm chú giải Sector. */}
-            <div
-              style={{
-                fontWeight: 600,
-                marginBottom: 5,
-              }}
-            >
-              QUẠT PHỦ SÓNG
-            </div>
+        {!legendCollapsed && (
+          <>
+            {activeSonPlan && (
+              <div className="legend-item">
+                <span className="son-legend-line" aria-hidden="true" />
+                <span>Tia xanh ngọc: Phương án san tải SON</span>
+              </div>
+            )}
 
-            {/* Trạng thái dữ liệu Sector. */}
-            <div style={{ marginBottom: 5 }}>
-              {sectorData.status === "loading"
-                ? "Đang tải Sector..."
-                : sectorData.status === "error"
-                  ? "Lỗi API Sector – giữ chấm Cell"
-                  : sectorData.status === "fallback"
-                    ? "Sector: Dữ liệu dự phòng"
-                    : sectorData.status === "api"
-                      ? "Sector: API trực tiếp"
-                      : "Chờ dữ liệu"}
-            </div>
+            {isWhatIf && (
+              <div className="legend-item">
+                <span className="whatif-legend-dot" aria-hidden="true" />
+                <span>Vòng nét đứt: Cell mới quá tải giả lập</span>
+              </div>
+            )}
 
-            {/* Hướng dẫn mức zoom để hiển thị quạt. */}
-            <div style={{ marginBottom: 5 }}>
-              {mapZoom < SECTOR_MIN_ZOOM
-                ? "Phóng to đến mức 14 để xem quạt"
-                : "Chế độ chi tiết Cell"}
-            </div>
-
-            {/* Tím nét đứt: Sóng yếu hoặc lõm sóng. */}
             <div className="legend-item">
-              <span
-                style={{
-                  width: 22,
-                  borderTop: "3px dashed #a855f7",
-                }}
-              />
-
-              <span>
-                Sóng yếu/Lõm sóng
-              </span>
+              <span className="legend-dot dot-high" />
+              <span>Đỏ: Vận hành (A1_rule_vh)</span>
             </div>
 
-            {/* Cam: Nghẽn tải giờ cao điểm. */}
             <div className="legend-item">
-              <span
-                style={{
-                  width: 22,
-                  borderTop: "3px solid #ea580c",
-                }}
-              />
-
-              <span>
-                Nghẽn tải giờ cao điểm
-              </span>
+              <span className="legend-dot dot-medium" />
+              <span>Cam: Kỹ thuật (A1_rule_kt)</span>
             </div>
 
-            {/* Xám: Chưa đủ dữ liệu đánh giá. */}
             <div className="legend-item">
-              <span
-                style={{
-                  width: 22,
-                  borderTop: "3px solid #94a3b8",
-                }}
-              />
-
-              <span>
-                Chưa đủ dữ liệu
-              </span>
+              <span className="legend-dot dot-low" />
+              <span>Xanh: Ổn định (NORMAL)</span>
             </div>
 
-          </div>
+            {showSectors && (
+              <div className="legend-subblock">
+                <div className="legend-item">
+                  <span style={{ width: 18, borderTop: "2.5px dashed #a855f7" }} />
+                  <span>Viền tím đứt: Lõm sóng (CQI xấu)</span>
+                </div>
+                <div className="legend-item">
+                  <span style={{ width: 18, borderTop: "2.5px solid #ea580c" }} />
+                  <span>Viền cam đậm: Nghẽn tải cao điểm</span>
+                </div>
+              </div>
+            )}
+
+            {showDominoFlow && (
+              <div className="legend-subblock">
+                <div className="legend-item">
+                  <span className="domino-legend-line domino-legend-high" aria-hidden="true" />
+                  <span>
+                    Mũi tên Domino: Lan truyền quá tải
+                    {dominoStatus === "loading" ? " (đang tải...)" : dominoStatus === "error" ? " (lỗi)" : ""}
+                  </span>
+                </div>
+              </div>
+            )}
+          </>
         )}
-
-        {/* ==================================================================
-            6.2. CHÚ GIẢI DOMINO FLOW LAYER - TUẦN 7
-            Phụ trách: Võ Ngọc Quý (Web GIS Engineer & QA).
-
-            - Đỏ: impact_score >= 0.75.
-            - Cam: impact_score từ 0.40 đến dưới 0.75.
-            - Mũi tên biểu thị hướng lan truyền nguy cơ.
-            - Chỉ xuất hiện khi người dùng bật lớp Domino.
-            ================================================================== */}
-
-        {showDominoFlow && (
-          <div className="domino-legend">
-
-            {/* Tiêu đề nhóm chú giải Domino. */}
-            <div className="domino-legend-title">
-              LUỒNG DOMINO
-            </div>
-
-            {/* Trạng thái nguồn dữ liệu Domino. */}
-            <div
-              className="domino-data-status"
-              role="status"
-            >
-              {dominoStatus === "loading"
-                ? "Đang tải Domino..."
-                : dominoStatus === "error"
-                  ? "Lỗi tải dữ liệu Domino"
-                  : dominoStatus === "fallback"
-                    ? "Domino: Dữ liệu dự phòng"
-                    : dominoStatus === "api"
-                      ? "Domino: API trực tiếp"
-                      : "Đang chờ tích hợp API Domino"}
-            </div>
-
-            {/* Chú giải mức độ nguy cơ lan truyền cao. */}
-            <div className="legend-item">
-
-              <span
-                className="domino-legend-line domino-legend-high"
-                aria-hidden="true"
-              />
-
-              <span>
-                Nguy cơ cao (điểm từ 0.75)
-              </span>
-
-            </div>
-
-            {/* Chú giải mức độ nguy cơ lan truyền trung bình. */}
-            <div className="legend-item">
-
-              <span
-                className="domino-legend-line domino-legend-medium"
-                aria-hidden="true"
-              />
-
-              <span>
-                Nguy cơ trung bình
-                (0.40 đến dưới 0.75)
-              </span>
-
-            </div>
-
-            {/* Giải thích ý nghĩa nghiệp vụ của mũi tên. */}
-            <div className="domino-legend-description">
-              Mũi tên Đỏ/Cam: Hướng nguy cơ quá tải
-              lan sang trạm hàng xóm.
-            </div>
-
-          </div>
-        )}
-
-        {/* ==================================================================
-            6.3. CHÚ GIẢI RỦI RO CELL HIỆN TẠI
-            Giữ nguyên quy tắc màu sắc nghiệp vụ A1.
-            ================================================================== */}
-
-        {/* Đỏ: Nhóm cảnh báo vận hành. */}
-        <div className="legend-item">
-
-          <span className="legend-dot dot-high" />
-
-          <span>
-            Nguy cơ cao / Vận hành (A1_rule_vh)
-          </span>
-
-        </div>
-
-        {/* Vàng: Nhóm cảnh báo kỹ thuật. */}
-        <div className="legend-item">
-
-          <span className="legend-dot dot-medium" />
-
-          <span>
-            Cảnh báo / Kỹ thuật (A1_rule_kt)
-          </span>
-
-        </div>
-
-        {/* Xanh: Cell hoạt động ổn định. */}
-        <div className="legend-item">
-
-          <span className="legend-dot dot-low" />
-
-          <span>
-            Hoạt động ổn định (NORMAL)
-          </span>
-
-        </div>
 
       </div>
 

@@ -60,13 +60,13 @@ def simulate_what_if_surge(
 
         cssr_before = round(max(0.0, min(100.0, _to_float(row.get("cssr"), 98.0))), 2)
         load_before = round(max(0.0, _to_float(row.get("traffic_percent_hour"), 45.0)), 2)
-        was_degraded = cssr_before < 95.0 or load_before >= 85.0
+        was_degraded = bool(row.get("is_anomaly")) or cssr_before < 95.0 or load_before >= 120.0
 
         load_after = round(min(250.0, load_before * mult), 2)
         overload_ratio = max(0.0, (load_after - 80.0) / 100.0)
         cssr_after = round(max(65.0, cssr_before - overload_ratio * 9.5), 2)
 
-        if cssr_after < 95.0 or load_after >= 100.0:
+        if cssr_after < 95.0 or load_after >= 120.0:
             risk_after = "HIGH"
             high_risk_count += 1
         elif cssr_after < 97.5 or load_after >= 80.0:
@@ -75,7 +75,7 @@ def simulate_what_if_surge(
         else:
             risk_after = "LOW"
 
-        is_degraded_after = cssr_after < 95.0 or load_after >= 85.0
+        is_degraded_after = cssr_after < 95.0 or load_after >= 120.0
         if not was_degraded and is_degraded_after:
             newly_degraded_count += 1
 

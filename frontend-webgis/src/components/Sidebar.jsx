@@ -711,13 +711,15 @@ const Sidebar = ({
           </button>
         ))}
       </div>
-      <div className="inline-plain-hint" style={{ padding: "0 14px 4px" }}>
-        <b>Vận hành (A1_rule_vh - Đỏ):</b> Mất sóng, gọi không được, rớt cuộc gọi (tụt CSSR / tăng Drop).<br />
-        <b>Kỹ thuật (A1_rule_kt - Cam):</b> Quá tải lưu lượng, mạng 4G chậm/xoay vòng (giảm Throughput).
+      <div className="inline-plain-hint compact-hint-row">
+        <span className="hint-tag-red">● Đỏ (Vận hành):</span> Mất sóng, rớt gọi ·{" "}
+        <span className="hint-tag-amber">● Cam (Kỹ thuật):</span> Quá tải, mạng chậm
       </div>
-            {/* 4b. Thanh Gia lap dot bien luu luong Le Tet / Su kien (#3: 1x | x1.5 | x3 | x5) */}
+      {/* 4b. Thanh Giả lập đột biến lưu lượng Lễ Tết / Sự kiện (1x | x1.5 | x3 | x5) */}
       <div className="surge-bar-wrap">
-        <span className="surge-bar-label">Giả lập Lễ Tết (What-If #3):</span>
+        <span className="surge-bar-label" title="Thử tăng tải x1.5–x5 lần như Giao thừa để xem trạm nào quá tải trước">
+          Giả lập Lễ Tết:
+        </span>
         <div className="surge-btn-group">
           {SURGE_OPTIONS.map((opt) => (
             <button
@@ -729,9 +731,6 @@ const Sidebar = ({
               {opt.label}
             </button>
           ))}
-        </div>
-        <div className="inline-plain-hint">
-          <b>Là gì:</b> Thử tăng lượng khách x1.5–x5 lần (như Giao thừa) xem trạm nào dễ sập để chuẩn bị xe phát sóng hoặc san tải trước.
         </div>
       </div>
 
@@ -786,7 +785,7 @@ const Sidebar = ({
           <section className="surge-summary-panel">
             <div className="surge-summary-head">
               <div>
-                <div className="surge-kicker">GIẢ LẬP LỄ TẾT x{surgeData.multiplier} (#3)</div>
+                <div className="surge-kicker">KỊCH BẢN DIỄN TẬP BÃO TẢI x{surgeData.multiplier}</div>
                 <strong>
                   +{surgeData.summary?.newly_degraded_count ?? 0} Cell mới bị quá tải
                 </strong>
@@ -839,7 +838,7 @@ const Sidebar = ({
             <section className="diagnosis-panel">
               <div className="diagnosis-panel-header">
                 <div>
-                  <div className="diagnosis-panel-kicker">PANEL CHẨN ĐOÁN CELL (#8 &amp; #2a)</div>
+                  <div className="diagnosis-panel-kicker">CHẨN ĐOÁN NGUYÊN NHÂN &amp; PHÁC ĐỒ XỬ LÝ</div>
                   <h3 className="diagnosis-panel-title">
                     {diagnosisData?.cell_name ||
                       selectedStation.cell_name ||
@@ -924,12 +923,22 @@ const Sidebar = ({
                       )}
                     </div>
 
-                    {/* 2 chỉ số KPI cốt lõi kèm giải thích tiếng Việt phổ thông */}
+                    {/* 2 chỉ số KPI cốt lõi kèm màu cảnh báo Đỏ / Cam / Xanh trực quan */}
                     <div className="diag-kpi-explain-list">
                       <div className="diag-kpi-explain-item">
                         <div className="diag-kpi-explain-row">
                           <strong>CSSR</strong>
-                          <span className="diag-kpi-val">
+                          <span
+                            className={`diag-kpi-val ${
+                              cssrVal == null
+                                ? ""
+                                : Number(cssrVal) < 95
+                                  ? "kpi-bad"
+                                  : Number(cssrVal) < 97.5
+                                    ? "kpi-warn"
+                                    : "kpi-good"
+                            }`}
+                          >
                             {cssrVal !== null && cssrVal !== undefined ? `${cssrVal}%` : "--"}
                           </span>
                         </div>
@@ -940,7 +949,17 @@ const Sidebar = ({
                       <div className="diag-kpi-explain-item">
                         <div className="diag-kpi-explain-row">
                           <strong>Service Drop</strong>
-                          <span className="diag-kpi-val">
+                          <span
+                            className={`diag-kpi-val ${
+                              dropVal == null
+                                ? ""
+                                : Number(dropVal) > 5
+                                  ? "kpi-bad"
+                                  : Number(dropVal) > 2.5
+                                    ? "kpi-warn"
+                                    : "kpi-good"
+                            }`}
+                          >
                             {dropVal !== null && dropVal !== undefined ? `${dropVal}%` : "--"}
                           </span>
                         </div>
@@ -1062,7 +1081,7 @@ const Sidebar = ({
               {sonData && (
                       <div className="son-panel-box">
                         <div className="son-panel-header">
-                          <strong>Đề xuất San tải AI (SON - #9)</strong>
+                          <strong>Đề xuất San tải Tự động (AI SON)</strong>
                           {sonData.recommended_target_cell && (
                             <span className="son-offload-badge">
                               Chuyển {sonData.offload_pct}% ({sonData.transfer_gb} GB)
@@ -1071,7 +1090,7 @@ const Sidebar = ({
                         </div>
                         <p className="son-reason">{sonData.reason_vn}</p>
                         <div className="inline-plain-hint" style={{ marginBottom: "6px" }}>
-                          <b>SON (Tự động san tải):</b> Chuyển bớt 20–30% khách sang trạm hàng xóm đang rảnh. <b>Before</b> = Trước khi san | <b>After</b> = Sau khi san tải.
+                          <b>SON (Tự động san tải):</b> Chuyển bớt 10–30% lưu lượng sang trạm lân cận còn rảnh.
                         </div>
 
                         {sonData.recommended_target_cell && (
@@ -1087,7 +1106,9 @@ const Sidebar = ({
                               <tbody>
                                 <tr>
                                   <td>Tải Cell nguồn</td>
-                                  <td className="son-before">{sonData.before?.source_load_pct}%</td>
+                                  <td className={Number(sonData.before?.source_load_pct) >= 100 ? "son-before" : ""}>
+                                    {sonData.before?.source_load_pct}%
+                                  </td>
                                   <td className="son-after">{sonData.after?.source_load_pct}%</td>
                                 </tr>
                                 <tr>
@@ -1097,12 +1118,16 @@ const Sidebar = ({
                                 </tr>
                                 <tr>
                                   <td>CSSR nguồn</td>
-                                  <td className="son-before">{sonData.before?.source_cssr}%</td>
+                                  <td className={Number(sonData.before?.source_cssr) < 95 ? "son-before" : ""}>
+                                    {sonData.before?.source_cssr}%
+                                  </td>
                                   <td className="son-after">{sonData.after?.source_cssr}%</td>
                                 </tr>
                                 <tr>
                                   <td>Service Drop nguồn</td>
-                                  <td className="son-before">{sonData.before?.source_drop}%</td>
+                                  <td className={Number(sonData.before?.source_drop) > 5 ? "son-before" : ""}>
+                                    {sonData.before?.source_drop}%
+                                  </td>
                                   <td className="son-after">{sonData.after?.source_drop}%</td>
                                 </tr>
                               </tbody>
@@ -1116,6 +1141,9 @@ const Sidebar = ({
                                 setSonPreviewActive(nextState);
                                 if (onShowSonOnMap) {
                                   onShowSonOnMap(nextState ? sonData : null);
+                                }
+                                if (nextState && isDetailExpanded) {
+                                  setIsDetailExpanded(false);
                                 }
                               }}
                             >
@@ -1478,22 +1506,46 @@ const Sidebar = ({
 
                     <div className="station-metrics">
                       <div className="metric-item">
-                        <span className="metric-label">CSSR / Trễ</span>
-                        <span className="metric-value">
+                        <span className="metric-label">CSSR</span>
+                        <span
+                          className={`metric-value ${
+                            station.cssr !== undefined
+                              ? Number(station.cssr) < 95
+                                ? "kpi-bad"
+                                : Number(station.cssr) < 97.5
+                                  ? "kpi-warn"
+                                  : "kpi-good"
+                              : ""
+                          }`}
+                        >
                           {station.cssr !== undefined
                             ? `${station.cssr}%`
                             : `${station.latency_ms} ms`}
                         </span>
                       </div>
                       <div className="metric-item">
-                        <span className="metric-label">Drop / Mất gói</span>
-                        <span className="metric-value">
+                        <span className="metric-label">Drop</span>
+                        <span
+                          className={`metric-value ${
+                            Number(station.service_drop_all ?? station.packet_loss_rate) > 5
+                              ? "kpi-bad"
+                              : Number(station.service_drop_all ?? station.packet_loss_rate) > 2.5
+                                ? "kpi-warn"
+                                : "kpi-good"
+                          }`}
+                        >
                           {station.service_drop_all ?? station.packet_loss_rate}%
                         </span>
                       </div>
                       <div className="metric-item">
                         <span className="metric-label">Thông lượng</span>
-                        <span className="metric-value">
+                        <span
+                          className={`metric-value ${
+                            Number(station.user_dl_avg_thput ?? station.throughput_mbps) < 20
+                              ? "kpi-warn"
+                              : "kpi-good"
+                          }`}
+                        >
                           {station.user_dl_avg_thput ?? station.throughput_mbps} Mbps
                         </span>
                       </div>

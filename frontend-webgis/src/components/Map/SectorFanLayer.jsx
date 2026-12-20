@@ -17,26 +17,66 @@ function sectorCellKey(cell) {
   return String(cell.cell_name ?? "").trim().toUpperCase();
 }
 
-function getStyle(sector) {
+function getStyle(sector, simulation, isSelected) {
+  const simRisk = String(simulation?.risk_after ?? "").toUpperCase();
   const group = String(sector.a1_rule_group ?? "").toUpperCase();
   const risk = String(sector.risk_level ?? "").toUpperCase();
   const issue = String(sector.coverage_issue ?? "").toUpperCase();
-  // Màu nền theo nhóm A1; màu viền theo nguyên nhân phủ sóng.
-  const fillColor = group === "A1_RULE_VH" ? SECTOR_COLORS.high
+  // Ưu tiên màu giả lập What-If (nếu đang bật), sau đó theo nhóm A1; màu viền theo nguyên nhân phủ sóng.
+  const fillColor = simRisk === "HIGH" ? SECTOR_COLORS.high
+    : simRisk === "MEDIUM" ? SECTOR_COLORS.medium
+    : simRisk === "LOW" ? SECTOR_COLORS.low
+    : group === "A1_RULE_VH" ? SECTOR_COLORS.high
     : group === "A1_RULE_KT" ? SECTOR_COLORS.medium
     : group === "NORMAL" ? SECTOR_COLORS.low
     : group === "INSUFFICIENT_DATA" ? SECTOR_COLORS.unknown
     : risk === "HIGH" ? SECTOR_COLORS.high
     : risk === "MEDIUM" ? SECTOR_COLORS.medium
     : risk === "LOW" ? SECTOR_COLORS.low : SECTOR_COLORS.unknown;
+
+  const borderColor = isSelected
+    ? "#ffffff"
+    : simRisk
+      ? fillColor
+      : issue === "COVERAGE_HOLE"
+        ? SECTOR_COLORS.hole
+        : issue === "CONGESTION"
+          ? SECTOR_COLORS.congestion
+          : fillColor;
+
   return {
     className: "sector-fan",
-    fillColor, fillOpacity: 0.48,
-    color: issue === "COVERAGE_HOLE" ? SECTOR_COLORS.hole
-      : issue === "CONGESTION" ? SECTOR_COLORS.congestion : fillColor,
-    weight: ["COVERAGE_HOLE", "CONGESTION"].includes(issue) ? 3 : 2,
-    dashArray: issue === "COVERAGE_HOLE" ? "6 4" : undefined,
+    fillColor,
+    fillOpacity: isSelected ? 0.78 : 0.56,
+    color: borderColor,
+    weight: isSelected ? 3.5 : ["COVERAGE_HOLE", "CONGESTION"].includes(issue) ? 2.5 : 1.8,
+    dashArray: !isSelected && issue === "COVERAGE_HOLE" ? "6 4" : undefined,
   };
+}
+
+function getZoomVisualScale(zoom) {
+  if (zoom <= 8) return 16;
+  if (zoom === 9) return 10.5;
+  if (zoom === 10) return 6.2;
+  if (zoom === 11) return 3.5;
+  if (zoom === 12) return 2.0;
+  if (zoom === 13) return 1.3;
+  return 1.0;
+}
+
+function scalePolygonFromApex(positions, scale) {
+  if (!Array.isArray(positions) || positions.length < 4 || scale === 1.0) {
+    return positions;
+  }
+  const [apexLat, apexLng] = positions[0];
+  const lastIdx = positions.length - 1;
+  return positions.map(([lat, lng], idx) => {
+    if (idx === 0 || idx === lastIdx) return [lat, lng];
+    return [
+      apexLat + (lat - apexLat) * scale,
+      apexLng + (lng - apexLng) * scale,
+    ];
+  });
 }
 
 function issueLabel(value) {
@@ -56,7 +96,17 @@ function formatValue(value, unit = "") {
   return value == null || value === "" ? "Chưa có" : `${value}${unit}`;
 }
 
-export default function SectorFanLayer({ visible, zoom, minZoom = 14, stations, onSelectStation, onSectorData, refreshKey }) {
+export default function SectorFanLayer({
+  visible,
+  zoom,
+  minZoom = 8,
+  stations,
+  onSelectStation,
+  onSectorData,
+  refreshKey,
+  simulatedByCell = null,
+  selectedCellKey = "",
+}) {
   const [sectors, setSectors] = useState([]);
   // Gọi API khi bật lớp hoặc nguồn dữ liệu chính thay đổi.
   useEffect(() => {
@@ -77,17 +127,22 @@ export default function SectorFanLayer({ visible, zoom, minZoom = 14, stations, 
   }, [visible, onSectorData, refreshKey]);
 
   if (!visible || zoom < minZoom) return null;
+  const visualScale = getZoomVisualScale(zoom);
   // Không hiển thị Cell nằm ngoài bộ lọc hiện tại của App.
   const stationMap = new Map(stations.map((station) => [sectorCellKey(station), station]));
   return sectors.filter((sector) => sectorCellKey(sector) && stationMap.has(sectorCellKey(sector))).map((sector) => {
-    const style = getStyle(sector);
+    const key = sectorCellKey(sector);
+    const sim = simulatedByCell?.get(key) ?? null;
+    const isSelected = Boolean(selectedCellKey && key === selectedCellKey);
+    const style = getStyle(sector, sim, isSelected);
     const issue = issueLabel(String(sector.coverage_issue ?? "").toUpperCase());
+    const scaledPositions = scalePolygonFromApex(sector.positions, visualScale);
     return (
-      <Polygon key={sector.id ?? sector.cell_name} positions={sector.positions} pathOptions={style}
+      <Polygon key={sector.id ?? sector.cell_name} positions={scaledPositions} pathOptions={style}
         eventHandlers={{
-          mouseover: (event) => event.target.setStyle({ fillOpacity: 0.72, weight: 4 }),
+          mouseover: (event) => event.target.setStyle({ fillOpacity: 0.82, weight: 3.5 }),
           mouseout: (event) => event.target.setStyle(style),
-          click: () => onSelectStation?.(stationMap.get(sectorCellKey(sector))),
+          click: () => onSelectStation?.(stationMap.get(key)),
         }}>
         <Tooltip sticky direction="top" className="sector-fan-tooltip">
           <strong>{sector.cell_name}</strong><br />

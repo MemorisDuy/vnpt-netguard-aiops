@@ -32,7 +32,7 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  padding: 12px 14px 10px;
+  padding: 10px 14px 8px;
   background: linear-gradient(135deg, #0d1b36, #0f2652);
   border-bottom: 1px solid rgba(56, 189, 248, 0.18);
 }
@@ -101,17 +101,17 @@
 }
 
 .sidebar-search-wrap {
-  padding: 12px 14px 8px;
+  padding: 8px 14px 6px;
 }
 
 .sidebar-search-input {
   width: 100%;
-  padding: 9px 12px;
+  padding: 7px 11px;
   border-radius: 8px;
   border: 1px solid #334155;
   background-color: #111c30;
   color: #f8fafc;
-  font-size: 0.84rem;
+  font-size: 0.81rem;
   outline: none;
   box-sizing: border-box;
   transition: border-color 0.15s ease;
@@ -125,7 +125,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  padding: 0 14px 8px;
+  padding: 0 14px 6px;
 }
 
 .prov-btn {
@@ -175,12 +175,29 @@
   background-color: #1e293b;
 }
 
-/* Thanh 3 nút lọc màu LED trực quan + Tất cả (3D Tactical HUD) */
+/* Thanh 4 nút lọc màu LED trực quan (3D Tactical HUD) */
 .color-filter-bar {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: 0 14px 10px;
+  gap: 5px;
+  padding: 0 14px 5px;
+}
+
+.compact-hint-row {
+  padding: 0 14px 6px;
+  margin-top: 0 !important;
+  font-size: 0.67rem;
+  color: #cbd5e1;
+}
+
+.hint-tag-red {
+  color: #ff4d6d;
+  font-weight: 700;
+}
+
+.hint-tag-amber {
+  color: #fbbf24;
+  font-weight: 700;
 }
 
 .color-led-btn {
@@ -274,12 +291,12 @@
   color: #f8fafc;
 }
 
-/* Thanh 3 Tab điều khiển gọn gàng */
+/* Thanh 4 Tab điều khiển nằm gọn trên 1 hàng ngang */
 .sidebar-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
-  padding: 0 14px 10px;
+  padding: 0 14px 8px;
   border-bottom: 1px solid rgba(56, 189, 248, 0.16);
 }
 
@@ -1211,6 +1228,18 @@
   color: #38bdf8;
 }
 
+.kpi-bad {
+  color: #ff4d6d !important;
+}
+
+.kpi-warn {
+  color: #fbbf24 !important;
+}
+
+.kpi-good {
+  color: #34d399 !important;
+}
+
 .diag-kpi-note {
   font-size: 0.66rem;
   color: #94a3b8;
@@ -1603,6 +1632,21 @@
   border-radius: 14px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
   padding: 16px 20px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: #38bdf8 #0b1324;
+}
+
+.detail-expand-modal::-webkit-scrollbar {
+  width: 6px;
+}
+
+.detail-expand-modal::-webkit-scrollbar-track {
+  background: #0b1324;
+}
+
+.detail-expand-modal::-webkit-scrollbar-thumb {
+  background: #38bdf8;
+  border-radius: 999px;
 }
 
 .detail-expand-topbar {

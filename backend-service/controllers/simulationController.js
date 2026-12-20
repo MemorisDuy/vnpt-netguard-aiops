@@ -328,10 +328,11 @@ const simulateWhatIfFallback = (cells, multiplier) => {
                 )
             );
 
-            // Kiểm tra Cell đã suy giảm trước giả lập hay chưa
+            // Kiểm tra Cell đã suy giảm trước giả lập hay chưa (đồng bộ ngưỡng CONGESTION >= 120% VNPT)
             const wasDegraded =
+                Boolean(cell.is_anomaly) ||
                 cssrBefore < 95 ||
-                loadBefore >= 85;
+                loadBefore >= 120;
 
             // Giả lập tải lưu lượng sau khi tăng đột biến
             const loadAfter = round(
@@ -356,7 +357,7 @@ const simulateWhatIfFallback = (cells, multiplier) => {
 
             if (
                 cssrAfter < 95 ||
-                loadAfter >= 100
+                loadAfter >= 120
             ) {
                 riskAfter = 'HIGH';
                 highRiskCount++;
@@ -372,7 +373,7 @@ const simulateWhatIfFallback = (cells, multiplier) => {
             // Đếm số Cell mới chuyển sang trạng thái suy giảm
             const isDegradedAfter =
                 cssrAfter < 95 ||
-                loadAfter >= 85;
+                loadAfter >= 120;
 
             if (!wasDegraded && isDegradedAfter) {
                 newlyDegradedCount++;

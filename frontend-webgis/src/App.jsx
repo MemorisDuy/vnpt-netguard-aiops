@@ -678,12 +678,17 @@ function App() {
     };
   }, [selectedStation]);
 
-  // Handler kích hoạt tia san tải SON (#9), chọn Cell từ Chuông (#5a) và What-If (#3)
+  // Handler kích hoạt tia san tải SON, căn giữa bản đồ giữa Cell nguồn và Cell đích
   const handleShowSonOnMap = useCallback((plan) => {
     setActiveSonPlan(plan || null);
-    const pos = plan?.positions?.[0];
-    if (Array.isArray(pos) && pos.length === 2) {
-      setMapFocus({ center: pos, zoom: 13 });
+    const p0 = plan?.positions?.[0];
+    const p1 = plan?.positions?.[1];
+    if (Array.isArray(p0) && p0.length === 2 && Array.isArray(p1) && p1.length === 2) {
+      const midLat = (Number(p0[0]) + Number(p1[0])) / 2;
+      const midLng = (Number(p0[1]) + Number(p1[1])) / 2;
+      setMapFocus({ center: [midLat, midLng], zoom: 15, ts: Date.now() });
+    } else if (Array.isArray(p0) && p0.length === 2) {
+      setMapFocus({ center: p0, zoom: 15, ts: Date.now() });
     }
   }, []);
 
@@ -944,10 +949,10 @@ function App() {
             <div className="header-mode-switch">
               <button
                 type="button"
-                className={`mode-btn ${preferMode === "AUTO" ? "active" : ""}`}
+                className={`mode-btn ${preferMode === "AUTO" ? (dataSource === "API" ? "active is-live" : "active is-fallback") : ""}`}
                 onClick={() => setPreferMode("AUTO")}
               >
-                Tự động (API)
+                {dataSource === "API" ? "● API Live" : "Tự động (Dự phòng)"}
               </button>
               <button
                 type="button"

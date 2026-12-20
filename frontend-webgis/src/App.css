@@ -83,9 +83,9 @@
   gap: 8px;
   padding: 4px 10px;
   border-radius: 10px;
-  background: rgba(248, 250, 252, 0.96);
-  border: 1px solid rgba(56, 189, 248, 0.65);
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  background: rgba(226, 238, 248, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 2px 10px rgba(2, 6, 23, 0.4);
 }
 
 .brand-logo-img {
@@ -159,6 +159,18 @@
   background: linear-gradient(135deg, #0284c7, #38bdf8);
   color: #04101e;
   box-shadow: 0 2px 10px rgba(56, 189, 248, 0.45);
+}
+
+.mode-btn.active.is-live {
+  background: linear-gradient(135deg, #059669, #10b981);
+  color: #ffffff;
+  box-shadow: 0 2px 12px rgba(16, 185, 129, 0.45);
+}
+
+.mode-btn.active.is-fallback {
+  background: linear-gradient(135deg, #d97706, #f59e0b);
+  color: #0b1220;
+  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.4);
 }
 
 /* 4 thẻ KPI 3D Glassmorphism nhỏ gọn */
