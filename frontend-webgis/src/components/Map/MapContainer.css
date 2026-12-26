@@ -97,18 +97,17 @@
     saturate(90%);
 }
 
-/* Chế độ Sa bàn 3D nghiêng */
+/* Chế độ Sa bàn 3D nghiêng (áp perspective trực tiếp lên .network-map để không chặn click thanh nút 2D phía trên) */
 .map-wrapper.map-3d-active {
   background: radial-gradient(
     circle at 50% 80%,
     rgba(14, 165, 233, 0.22),
     #040914 72%
   );
-  perspective: 1400px;
 }
 
 .map-wrapper.map-3d-active .network-map {
-  transform: rotateX(18deg) scale(1.06);
+  transform: perspective(1400px) rotateX(18deg) scale(1.06);
   transform-origin: center 58%;
   transition: transform 0.45s
     cubic-bezier(0.22, 1, 0.36, 1);

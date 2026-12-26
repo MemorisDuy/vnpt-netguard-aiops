@@ -326,6 +326,8 @@ function getPlaybookSteps(diagnosisData) {
   }
 
   const code = String(diagnosisData?.diagnosis || "NONE").toUpperCase();
+  const flags = Array.isArray(diagnosisData?.a4_flags) ? diagnosisData.a4_flags : [];
+
   if (code === "RRC") {
     return [
       "Kiểm tra cảnh báo RRC và KPI của Cell bị suy giảm.",
@@ -350,6 +352,38 @@ function getPlaybookSteps(diagnosisData) {
       "Theo dõi tỷ lệ rớt kết nối và đánh giá lại KPI.",
     ];
   }
+  if (flags.includes("A4_hoprepfailure") || flags.includes("A4_hoexefailure")) {
+    return [
+      "Rà soát tỷ lệ lỗi chuyển vùng (A4_hoprepfailure / A4_hoexefailure) với các Cell lân cận.",
+      "Kiểm tra mức tải lưu lượng và thông lượng tải xuống (User DL Throughput) của Cell.",
+      "Tinh chỉnh ngưỡng chuyển giao Handover (CIO, Hysteresis) hoặc kích hoạt san tải SON từ xa.",
+      "Theo dõi lại tỷ lệ chuyển vùng thành công và KPI trong chu kỳ đo kế tiếp.",
+    ];
+  }
+  if (flags.includes("A4_s1signallingfailure") || flags.includes("A4_erabfailure")) {
+    return [
+      "Kiểm tra trạng thái cổng truyền dẫn S1 và luồng thiết lập E-RAB trên hướng Cell suy giảm.",
+      "Đối chiếu log báo hiệu giữa trạm eNodeB với mạng lõi EPC và kiểm tra suy hao quang.",
+      "Giải phóng các phiên kết nối treo và đồng bộ lại cấu hình kênh dữ liệu từ xa.",
+      "Theo dõi lại chỉ số CSSR và lưu lượng sau khi khôi phục luồng báo hiệu.",
+    ];
+  }
+  if (flags.includes("A4_rrcfailure")) {
+    return [
+      "Kiểm tra bộ đếm lỗi bắt tay vô tuyến (A4_rrcfailure) trên hướng quạt phủ sóng của Cell.",
+      "Rà soát công suất phát RRU, góc ngẩng điện (Electrical Tilt) và nhiễu ngoại vi.",
+      "Tinh chỉnh tham số truy nhập vô tuyến từ xa hoặc cử kỹ thuật đo kiểm vùng phủ nếu tái diễn.",
+      "Xác nhận tỷ lệ kết nối CSSR phục hồi vượt ngưỡng chuẩn >= 95%.",
+    ];
+  }
+  if (flags.includes("A4_rrcincrease") || diagnosisData?.a1_rule_group === "A1_rule_kt") {
+    return [
+      "Kiểm tra mức tăng đột biến lưu lượng và số yêu cầu kết nối RRC (A4_rrcincrease).",
+      "Đối chiếu chỉ số CQI để xác nhận tình trạng nghẽn tải cao điểm (CONGESTION).",
+      "Kích hoạt phương án san tải tự động (AI SON) chuyển 10–30% tải sang Cell hàng xóm rảnh.",
+      "Giám sát lại thông lượng tải xuống và mức tải PRB sau khi cân bằng tải.",
+    ];
+  }
   return [
     "Kiểm tra lại chỉ số CSSR và Service Drop trong 12 giờ gần nhất.",
     "Đối chiếu trạng thái 2 Cell còn lại trên cùng trạm eNodeB.",
@@ -358,10 +392,11 @@ function getPlaybookSteps(diagnosisData) {
   ];
 }
 
-// Hàm ánh xạ mã chẩn đoán (RRC, S1, E-RAB, NONE) kèm mô tả thực tế tiếng Việt phổ thông
+// Hàm ánh xạ mã chẩn đoán (RRC, S1, E-RAB, HO/NGHẼN TẢI) kèm mô tả thực tế tiếng Việt phổ thông
 function getDiagnosisMeta(diagnosisData) {
   const code = String(diagnosisData?.diagnosis || "NONE").toUpperCase();
   const isAnomaly = Boolean(diagnosisData?.is_anomaly);
+  const flags = Array.isArray(diagnosisData?.a4_flags) ? diagnosisData.a4_flags : [];
 
   if (code === "S1") {
     return {
@@ -385,9 +420,53 @@ function getDiagnosisMeta(diagnosisData) {
     };
   }
   if (isAnomaly) {
+    if (flags.includes("A4_hoprepfailure") || flags.includes("A4_hoexefailure")) {
+      return {
+        code: "HO / NGHẼN TẢI",
+        label: "Lỗi chuyển vùng Handover & suy giảm thông lượng tải xuống",
+        badgeClass: "diag-erab",
+        fallbackAction: "Tối ưu từ xa",
+        fallbackEta: 30,
+        fallbackReason:
+          "Cell xuất hiện cờ lỗi chuyển vùng kéo dài (Handover Prep/Exe) kèm suy giảm mạnh thông lượng nhóm Kỹ thuật (A1_rule_kt). Đề xuất tinh chỉnh tham số chuyển giao và san tải từ xa.",
+      };
+    }
+    if (flags.includes("A4_s1signallingfailure") || flags.includes("A4_erabfailure")) {
+      return {
+        code: "S1 / E-RAB",
+        label: "Suy giảm báo hiệu S1 & thiết lập kênh dữ liệu E-RAB",
+        badgeClass: "diag-s1",
+        fallbackAction: "Kiểm tra truyền dẫn",
+        fallbackEta: 45,
+        fallbackReason:
+          "Phát hiện đồng thời cờ lỗi báo hiệu đường truyền S1 và lỗi mở kênh E-RAB kéo dài 6 giờ trên hướng phủ sóng này. Cần kiểm tra cổng truyền dẫn và đồng bộ lại luồng dữ liệu.",
+      };
+    }
+    if (flags.includes("A4_rrcfailure")) {
+      return {
+        code: "RRC",
+        label: "Lỗi bắt tay vô tuyến RRC trên hướng phủ sóng ăng-ten",
+        badgeClass: "diag-rrc",
+        fallbackAction: "Kiểm tra hướng sóng",
+        fallbackEta: 45,
+        fallbackReason:
+          "Tỷ lệ kết nối CSSR sụt giảm kèm cờ lỗi bắt tay vô tuyến A4_rrcfailure kéo dài 6 giờ liên tiếp. Cần rà soát công suất phát RRU và vùng phủ hướng ăng-ten.",
+      };
+    }
+    if (flags.includes("A4_rrcincrease") || diagnosisData?.a1_rule_group === "A1_rule_kt") {
+      return {
+        code: "NGHẼN TẢI",
+        label: "Đột biến yêu cầu kết nối RRC & nghẽn băng thông cao điểm",
+        badgeClass: "diag-erab",
+        fallbackAction: "San tải từ xa",
+        fallbackEta: 25,
+        fallbackReason:
+          "Lưu lượng và yêu cầu kết nối RRC tăng vọt kéo dài 8 giờ (A4_rrcincrease), gây nghẽn tài nguyên vô tuyến. Đề xuất kích hoạt san tải tự động (SON) sang Cell lân cận.",
+      };
+    }
     return {
-      code: "NONE",
-      label: "Chưa xác định nguyên nhân",
+      code: "CẢNH BÁO KPI",
+      label: "Suy giảm chỉ số chất lượng mạng cần theo dõi chuyên sâu",
       badgeClass: "diag-unknown",
     };
   }
@@ -908,13 +987,13 @@ const Sidebar = ({
                         {diagMeta.code}: {diagMeta.label}
                       </span>
 
-                      {diagnosisData.recommendation ? (
+                      {diagnosisData.recommendation || diagMeta.fallbackAction ? (
                         <span
                           className={`diag-action-badge ${
                             isFieldRecommendation ? "action-field" : "action-remote"
                           }`}
                         >
-                          {diagnosisData.recommendation}
+                          {diagnosisData.recommendation || diagMeta.fallbackAction}
                         </span>
                       ) : (
                         <span className="diag-action-badge action-monitor">
@@ -1020,15 +1099,17 @@ const Sidebar = ({
                     )}
 
                     {/* Lý do chẩn đoán bằng tiếng Việt */}
-                    <p className="diagnosis-reason">{diagnosisData.reason}</p>
+                    <p className="diagnosis-reason">
+                      {diagMeta.fallbackReason || diagnosisData.reason}
+                    </p>
 
                     {/* Phác đồ 4 bước xử lý đánh số 1-4 (Playbook #2a) */}
                     <div className="diag-playbook-box">
                       <div className="diag-playbook-header">
                         <strong>Hướng dẫn xử lý (4 bước)</strong>
-                        {diagnosisData.estimated_minutes && (
+                        {(diagnosisData.estimated_minutes || diagMeta.fallbackEta) && (
                           <span className="diag-eta-pill">
-                            Ước lượng: {diagnosisData.estimated_minutes} phút
+                            Ước lượng: {diagnosisData.estimated_minutes || diagMeta.fallbackEta} phút
                           </span>
                         )}
                       </div>
