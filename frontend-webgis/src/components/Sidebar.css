@@ -1826,3 +1826,65 @@
 .infotip-fix b {
   color: #4ade80;
 }
+
+/* Hàng xuất biên bản ca trực CSV / Excel và nhãn cam kết SLA */
+.priority-export-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(15, 29, 54, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+}
+
+.priority-export-count {
+  font-size: 0.7rem;
+  color: #cbd5e1;
+}
+
+.priority-export-count b {
+  color: #38bdf8;
+}
+
+.priority-export-btn {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  background: rgba(6, 78, 59, 0.55);
+  color: #a7f3d0;
+  font-size: 0.69rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.priority-export-btn:hover:not(:disabled) {
+  background: rgba(5, 150, 105, 0.6);
+  border-color: #34d399;
+  color: #ffffff;
+}
+
+.priority-export-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.diag-sla-text.sla-p1 {
+  color: #fca5a5;
+}
+
+.diag-sla-text.sla-p2 {
+  color: #fcd34d;
+}
+
+.diag-sla-text.sla-p3 {
+  color: #fde68a;
+}
+
+.diag-sla-ok {
+  color: #86efac;
+}

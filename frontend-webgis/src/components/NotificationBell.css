@@ -56,7 +56,7 @@
   top: calc(100% + 8px);
   right: 0;
   width: 296px;
-  max-height: 360px;
+  max-height: 410px;
   background: #0b1220;
   border: 1px solid rgba(56, 189, 248, 0.45);
   border-radius: 10px;
@@ -196,6 +196,30 @@
 
 .noc-discord-btn:disabled {
   opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.noc-export-csv-btn {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  background: rgba(6, 78, 59, 0.55);
+  color: #a7f3d0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.noc-export-csv-btn:hover:not(:disabled) {
+  background: rgba(5, 150, 105, 0.55);
+  border-color: #34d399;
+  color: #ffffff;
+}
+
+.noc-export-csv-btn:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
 }
 

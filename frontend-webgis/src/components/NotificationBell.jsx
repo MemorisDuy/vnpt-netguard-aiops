@@ -6,6 +6,7 @@
 
 import { useMemo, useState } from "react";
 import * as apiService from "../services/api";
+import { exportNocIncidentCsv } from "../utils/exportNocCsv";
 import "./NotificationBell.css";
 
 function NotificationBell({
@@ -192,6 +193,25 @@ function NotificationBell({
               onClick={handleSendDiscordAlert}
             >
               {sending ? "Đang gửi Discord..." : "Gửi cảnh báo Discord"}
+            </button>
+            <button
+              type="button"
+              className="noc-export-csv-btn"
+              disabled={criticalCells.length === 0}
+              onClick={() => {
+                const res = exportNocIncidentCsv(
+                  criticalCells,
+                  `P1_${selectedProvince || "ALL"}`
+                );
+                if (res) {
+                  setSendFeedback({
+                    ok: true,
+                    text: `Đã xuất biên bản ${res.count} ca P1 ra file Excel/CSV (${res.fileName}).`,
+                  });
+                }
+              }}
+            >
+              Xuất biên bản P1 (.CSV / Excel)
             </button>
             {sendFeedback && (
               <div

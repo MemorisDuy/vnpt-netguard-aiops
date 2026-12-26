@@ -10,6 +10,7 @@ import * as apiService from "../services/api";
 import NotificationBell from "./NotificationBell";
 import TimeToBreachCard from "./TimeToBreachCard";
 import XaiChartCard from "./XaiChartCard";
+import { exportNocIncidentCsv, getSlaCommitmentText } from "../utils/exportNocCsv";
 import "./Sidebar.css";
 
 // Từ điển giải thích 7 cờ lỗi A4 bằng tiếng Việt phổ thông + hướng xử lý ngay trên giao diện
@@ -308,10 +309,10 @@ function formatDateTime(value) {
 
 // Bang chuyen ma tinh 3 ky tu sang ten Tinh/Thanh pho day du de nguoi dung de doc
 const PROVINCE_FULL_NAME = {
-  CTO: "Cần Thơ (CTO)",
-  BTE: "Bến Tre (BTE)",
-  AGG: "An Giang (AGG)",
-  HCM: "TP. Hồ Chí Minh (HCM)",
+  CTO: "TP. Cần Thơ (Mã kỹ thuật: CTO)",
+  BTE: "Bến Tre — KV Vĩnh Long mới (Mã kỹ thuật: BTE)",
+  AGG: "An Giang (Mã kỹ thuật: AGG)",
+  HCM: "TP. Hồ Chí Minh (Mã kỹ thuật: HCM)",
 };
 
 function getProvinceFullName(code) {
@@ -517,6 +518,7 @@ const Sidebar = ({
   const [remoteSonData, setRemoteSonData] = useState(null);
   const [sonPreviewActive, setSonPreviewActive] = useState(false);
   const [isDetailExpanded, setIsDetailExpanded] = useState(false);
+  const [csvExportToast, setCsvExportToast] = useState("");
 
   const activeSurge = surgeMultiplier !== undefined ? surgeMultiplier : localSurgeMultiplier;
 
@@ -978,6 +980,22 @@ const Sidebar = ({
                   selectedStation.service_drop_all ??
                   selectedStation.packet_loss_rate;
                 const steps = getPlaybookSteps(diagnosisData);
+                const cellKeyNorm = String(
+                  diagnosisData.cell_name ||
+                    selectedStation.cell_name ||
+                    selectedStation.station_code ||
+                    ""
+                ).toUpperCase();
+                const matchedPriority = (Array.isArray(priorityList) ? priorityList : []).find(
+                  (item) => String(item.cell_name || "").toUpperCase() === cellKeyNorm
+                );
+                const slaTier = matchedPriority
+                  ? String(matchedPriority.priority || matchedPriority.priority_tier || "P3").toUpperCase()
+                  : null;
+                const slaScore =
+                  matchedPriority?.priority_score != null
+                    ? Number(matchedPriority.priority_score).toFixed(1)
+                    : null;
 
                 return (
                   <div className="diagnosis-body">
@@ -1058,6 +1076,22 @@ const Sidebar = ({
                         <span>Ảnh hưởng cùng trạm</span>
                         <strong>
                           {diagnosisData.affected_cells ?? 0} / {diagnosisData.total_cells ?? 0} Cell
+                        </strong>
+                      </div>
+                      <div className="diag-info-item diag-info-full">
+                        <span>Cam kết SLA &amp; Mốc hậu kiểm</span>
+                        <strong
+                          className={
+                            slaTier
+                              ? `diag-sla-text sla-${slaTier.toLowerCase()}`
+                              : "diag-sla-ok"
+                          }
+                        >
+                          {slaTier
+                            ? `${slaScore ? `${slaTier} (${slaScore}đ) — ` : ""}${getSlaCommitmentText(slaTier)}`
+                            : diagnosisData.is_anomaly
+                              ? "SLA P3: Tiếp nhận <= 60p | Xử lý <= 8 giờ | Hậu kiểm KPI +2h"
+                              : "Đạt chuẩn SLA — Giám sát tự động chu kỳ 1 giờ"}
                         </strong>
                       </div>
                       <div className="diag-info-item diag-info-full">
@@ -1298,6 +1332,30 @@ const Sidebar = ({
                   <strong>{priorityCounts[opt.code] ?? 0}</strong>
                 </button>
               ))}
+            </div>
+
+            <div className="priority-export-row">
+              <span className="priority-export-count">
+                Danh sách ca trực: <b>{filteredPriorityList.length}</b> Cell vi phạm
+              </span>
+              <button
+                type="button"
+                className="priority-export-btn"
+                disabled={filteredPriorityList.length === 0}
+                onClick={() => {
+                  const res = exportNocIncidentCsv(
+                    filteredPriorityList,
+                    `${selectedProvince}_${priorityTierFilter}`
+                  );
+                  if (res) {
+                    setCsvExportToast(`✓ Đã tải ${res.count} ca (.CSV)`);
+                    setTimeout(() => setCsvExportToast(""), 3500);
+                  }
+                }}
+                title="Tải biên bản ca trực định dạng CSV mở trực tiếp bằng Microsoft Excel"
+              >
+                {csvExportToast || "Xuất biên bản (.CSV)"}
+              </button>
             </div>
 
             <div className="priority-list">

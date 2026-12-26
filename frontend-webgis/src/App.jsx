@@ -773,23 +773,52 @@ function App() {
     );
   }, [clusters, selectedProvince]);
 
-  // 9. Tính toán số liệu trên thanh thống kê nhanh Header NOC
+  // 8a. Đồng bộ Hàng đợi Ưu tiên theo Bộ phận ca trực (Phòng Vận hành / Phòng Kỹ thuật) khi chọn chế độ Ca trực
+  const scopedPriorityList = useMemo(() => {
+    if (selectedRuleGroup === "A1_rule_vh") {
+      return priorityList.filter(
+        (item) =>
+          item.a1_rule_group === "A1_rule_vh" ||
+          String(item.department || "").toLowerCase().includes("vận hành")
+      );
+    }
+    if (selectedRuleGroup === "A1_rule_kt") {
+      return priorityList.filter(
+        (item) =>
+          item.a1_rule_group === "A1_rule_kt" ||
+          String(item.department || "").toLowerCase().includes("kỹ thuật")
+      );
+    }
+    return priorityList;
+  }, [priorityList, selectedRuleGroup]);
+
+  // 9. Tính toán số liệu trên thanh thống kê nhanh Header NOC (đồng bộ theo Góc nhìn Ca trực Tỉnh / Phòng ban)
   const kpiSummary = useMemo(() => {
-    const totalCells = allStations.length;
+    const scopedStations = allStations.filter((s) => {
+      const provOk =
+        selectedProvince === "ALL" ||
+        String(s.province_code || "").toUpperCase() === selectedProvince;
+      const groupOk =
+        selectedRuleGroup === "ALL" ||
+        String(s.a1_rule_group || "NORMAL") === selectedRuleGroup;
+      return provOk && groupOk;
+    });
+
+    const totalCells = scopedStations.length;
 
     const uniqueNodes = new Set(
-      allStations.map((s) => s.node_name || s.station_code)
+      scopedStations.map((s) => s.node_name || s.station_code)
     );
     const totalStations = uniqueNodes.size;
 
-    const vhCount = allStations.filter(
+    const vhCount = scopedStations.filter(
       (s) => s.a1_rule_group === "A1_rule_vh"
     ).length;
-    const ktCount = allStations.filter(
+    const ktCount = scopedStations.filter(
       (s) => s.a1_rule_group === "A1_rule_kt"
     ).length;
 
-    const degradedCells = allStations.filter(
+    const degradedCells = scopedStations.filter(
       (s) =>
         Boolean(s.is_anomaly) ||
         s.a1_rule_group === "A1_rule_vh" ||
@@ -798,7 +827,7 @@ function App() {
     ).length;
 
     const warningAreaSet = new Set(
-      allStations
+      scopedStations
         .filter(
           (s) =>
             Boolean(s.is_anomaly) ||
@@ -808,7 +837,10 @@ function App() {
         )
         .map((s) => s.node_name || s.province_code || s.station_code)
     );
-    const warningAreas = clusters.length > 0 ? clusters.length : warningAreaSet.size;
+    const warningAreas =
+      selectedRuleGroup === "ALL" && filteredClusters.length > 0
+        ? filteredClusters.length
+        : warningAreaSet.size;
 
     const stableCells = Math.max(0, totalCells - degradedCells);
 
@@ -821,7 +853,48 @@ function App() {
       warningAreas,
       stableCells,
     };
-  }, [allStations, clusters]);
+  }, [allStations, filteredClusters, selectedProvince, selectedRuleGroup]);
+
+  // Giá trị hiển thị trên Bộ chuyển nhanh Góc nhìn Ca trực NOC
+  const activeShiftView = useMemo(() => {
+    if (selectedProvince !== "ALL" && selectedRuleGroup === "ALL") {
+      return `PROV_${selectedProvince}`;
+    }
+    if (selectedProvince === "ALL" && selectedRuleGroup === "A1_rule_vh") {
+      return "DEPT_VH";
+    }
+    if (selectedProvince === "ALL" && selectedRuleGroup === "A1_rule_kt") {
+      return "DEPT_KT";
+    }
+    if (selectedProvince === "ALL" && selectedRuleGroup === "ALL") {
+      return "ADMIN_ALL";
+    }
+    return "CUSTOM";
+  }, [selectedProvince, selectedRuleGroup]);
+
+  const handleShiftViewChange = (viewCode) => {
+    setSelectedRisk("ALL");
+    if (viewCode === "ADMIN_ALL") {
+      setSelectedRuleGroup("ALL");
+      handleProvinceJump("ALL");
+      return;
+    }
+    if (viewCode === "DEPT_VH") {
+      setSelectedRuleGroup("A1_rule_vh");
+      handleProvinceJump("ALL");
+      return;
+    }
+    if (viewCode === "DEPT_KT") {
+      setSelectedRuleGroup("A1_rule_kt");
+      handleProvinceJump("ALL");
+      return;
+    }
+    if (viewCode.startsWith("PROV_")) {
+      const prov = viewCode.replace("PROV_", "");
+      setSelectedRuleGroup("ALL");
+      handleProvinceJump(prov);
+    }
+  };
 
   // Hàm xử lý khi bấm chọn tỉnh: vừa lọc danh sách vừa đưa tâm bản đồ bay tới tỉnh đó
   const handleProvinceJump = (code) => {
@@ -900,7 +973,7 @@ function App() {
         selectedCluster={selectedCluster}
         onSelectCluster={handleSelectCluster}
         a4Stats={a4Stats}
-        priorityList={priorityList}
+        priorityList={scopedPriorityList}
         onSelectPriorityCell={handleSelectPriorityCell}
         diagnosisData={diagnosisData}
         diagnosisLoading={diagnosisLoading}
@@ -946,28 +1019,54 @@ function App() {
               </div>
             </div>
 
-            <div className="header-mode-switch">
-              <button
-                type="button"
-                className={`mode-btn ${preferMode === "AUTO" ? (dataSource === "API" ? "active is-live" : "active is-fallback") : ""}`}
-                onClick={() => setPreferMode("AUTO")}
+            <div className="header-right-controls">
+              <div
+                className="noc-shift-switcher"
+                title="Chuyển nhanh góc nhìn phân quyền ca trực NOC (Admin 4 tỉnh / Phòng ban / Tỉnh)"
               >
-                {dataSource === "API" ? "● API Live" : "Tự động (Dự phòng)"}
-              </button>
-              <button
-                type="button"
-                className={`mode-btn ${preferMode === "MOCK" ? "active" : ""}`}
-                onClick={() => setPreferMode("MOCK")}
-              >
-                Mẫu VNPT
-              </button>
-              <button
-                type="button"
-                className="mode-btn"
-                onClick={() => setShowHelpGuide(true)}
-              >
-                Hướng dẫn sử dụng
-              </button>
+                <span className="noc-shift-label">Ca trực:</span>
+                <select
+                  className="noc-shift-select"
+                  aria-label="Chọn góc nhìn ca trực NOC"
+                  value={activeShiftView}
+                  onChange={(e) => handleShiftViewChange(e.target.value)}
+                >
+                  <option value="ADMIN_ALL">Admin Toàn mạng (4 Tỉnh)</option>
+                  <option value="DEPT_VH">Phòng Vận hành (A1_vh)</option>
+                  <option value="DEPT_KT">Phòng Kỹ thuật (A1_kt)</option>
+                  <option value="PROV_CTO">NOC Cần Thơ (CTO)</option>
+                  <option value="PROV_BTE">NOC Bến Tre (BTE)</option>
+                  <option value="PROV_AGG">NOC An Giang (AGG)</option>
+                  <option value="PROV_HCM">NOC TP.HCM (HCM)</option>
+                  {activeShiftView === "CUSTOM" && (
+                    <option value="CUSTOM">Bộ lọc tùy chỉnh</option>
+                  )}
+                </select>
+              </div>
+
+              <div className="header-mode-switch">
+                <button
+                  type="button"
+                  className={`mode-btn ${preferMode === "AUTO" ? (dataSource === "API" ? "active is-live" : "active is-fallback") : ""}`}
+                  onClick={() => setPreferMode("AUTO")}
+                >
+                  {dataSource === "API" ? "● API Live" : "Tự động (Dự phòng)"}
+                </button>
+                <button
+                  type="button"
+                  className={`mode-btn ${preferMode === "MOCK" ? "active" : ""}`}
+                  onClick={() => setPreferMode("MOCK")}
+                >
+                  Mẫu VNPT
+                </button>
+                <button
+                  type="button"
+                  className="mode-btn"
+                  onClick={() => setShowHelpGuide(true)}
+                >
+                  Hướng dẫn sử dụng
+                </button>
+              </div>
             </div>
           </div>
 
