@@ -2558,7 +2558,9 @@ export const dispatchAlertWebhook = async (payload = {}) => {
         node_name: safePayload.node_name || matchedCell?.node_name || null,
         province_code: safePayload.province_code || matchedCell?.province_code || null,
         priority_tier: String(safePayload.priority_tier || 'P1').toUpperCase(),
+        priority_score: safePayload.priority_score ?? matchedCell?.priority_score ?? null,
         severity: String(safePayload.severity || 'CRITICAL').toUpperCase(),
+        department: safePayload.department || matchedCell?.department || null,
         diagnosis: safePayload.diagnosis || null,
         channel: String(safePayload.channel || 'DISCORD').toUpperCase(),
         dry_run: typeof safePayload.dry_run === 'boolean' ? safePayload.dry_run : true,
@@ -2571,7 +2573,9 @@ export const dispatchAlertWebhook = async (payload = {}) => {
             `Phát hiện cảnh báo khẩn tại Cell ${cellName}; đề nghị kiểm tra KPI và điều phối xử lý theo SLA.`,
         latitude,
         longitude,
-        google_maps_url: googleMapsUrl
+        google_maps_url: googleMapsUrl,
+        critical_count: safePayload.critical_count ?? null,
+        cells: Array.isArray(safePayload.cells) ? safePayload.cells : undefined
     };
 
     try {
