@@ -293,24 +293,27 @@
 
 /* Thanh 4 Tab điều khiển nằm gọn trên 1 hàng ngang */
 .sidebar-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 5px;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
   padding: 0 14px 8px;
   border-bottom: 1px solid rgba(56, 189, 248, 0.16);
 }
 
 .sidebar-tab-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 6px 4px;
+  gap: 3px;
+  padding: 6px 5px;
   border-radius: 8px;
   border: 1px solid rgba(56, 189, 248, 0.16);
   background: rgba(10, 19, 36, 0.85);
   color: #94a3b8;
-  font-size: 0.72rem;
+  font-size: 0.69rem;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.16s ease;
@@ -817,12 +820,18 @@
   color: #94a3b8;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1024px) and (min-width: 721px) {
+  .sidebar-container {
+    width: 340px;
+  }
+}
+
+@media (max-width: 720px) {
   .sidebar-container {
     width: 100%;
-    height: 48vh;
+    height: auto;
     border-right: none;
-    border-bottom: 1px solid #1e293b;
+    border-top: 1px solid #1e293b;
   }
 }
 /* ==============================================================================

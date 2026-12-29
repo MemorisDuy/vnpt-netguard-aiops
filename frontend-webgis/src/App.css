@@ -380,26 +380,36 @@
   min-height: 0;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1024px) and (min-width: 721px) {
+  .kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
   .app-layout {
     flex-direction: column;
     height: auto;
-    overflow: auto;
+    min-height: 100vh;
+    overflow-y: auto;
   }
   .app-content {
+    order: 1;
     height: auto;
     overflow: visible;
   }
   .sidebar-container {
+    order: 2;
     width: 100%;
     height: auto;
-    max-height: 48vh;
-    overflow-y: auto;
+    max-height: none;
+    overflow-y: visible;
   }
   .kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .app-main .map-wrapper {
-    min-height: 480px;
+    height: 400px;
+    min-height: 400px;
   }
 }
