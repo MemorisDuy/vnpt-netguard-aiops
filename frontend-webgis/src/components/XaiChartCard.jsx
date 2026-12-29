@@ -208,12 +208,23 @@ function XaiChartCard({ station = null }) {
                   tick={{ fill: "#e2e8f0", fontSize: 10 }}
                 />
                 <Tooltip
+                  cursor={{ fill: "rgba(56, 189, 248, 0.12)" }}
                   contentStyle={{
-                    backgroundColor: "#0b1220",
-                    border: "1px solid #334155",
+                    backgroundColor: "#0f172a",
+                    border: "1px solid #38bdf8",
                     borderRadius: "6px",
-                    fontSize: "11px",
+                    fontSize: "11.5px",
                     color: "#f8fafc",
+                    boxShadow: "0 6px 18px rgba(2, 6, 23, 0.75)",
+                  }}
+                  labelStyle={{
+                    color: "#38bdf8",
+                    fontWeight: 700,
+                    marginBottom: "2px",
+                  }}
+                  itemStyle={{
+                    color: "#f8fafc",
+                    fontWeight: 600,
                   }}
                   formatter={(val, _name, props) => [
                     `${val}% (${props?.payload?.direction === "risk_up" ? "Tăng rủi ro" : "Ổn định"})`,
