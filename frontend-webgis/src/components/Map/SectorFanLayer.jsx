@@ -79,10 +79,14 @@ function scalePolygonFromApex(positions, scale) {
   });
 }
 
-function issueLabel(value) {
+function issueLabel(value, ruleGroup = "") {
   if (value === "COVERAGE_HOLE") return "Lõm sóng vật lý";
   if (value === "CONGESTION") return "Nghẽn tải";
-  if (value === "NONE") return "Không ghi nhận lỗi phủ sóng";
+  if (value === "NONE") {
+    if (ruleGroup === "A1_RULE_VH") return "Suy giảm Vận hành (A1) · Không lõm sóng";
+    if (ruleGroup === "A1_RULE_KT") return "Suy giảm Kỹ thuật (A1) · Không lõm sóng";
+    return "Hoạt động ổn định";
+  }
   return "Chưa xác định";
 }
 
@@ -135,7 +139,10 @@ export default function SectorFanLayer({
     const sim = simulatedByCell?.get(key) ?? null;
     const isSelected = Boolean(selectedCellKey && key === selectedCellKey);
     const style = getStyle(sector, sim, isSelected);
-    const issue = issueLabel(String(sector.coverage_issue ?? "").toUpperCase());
+    const issue = issueLabel(
+      String(sector.coverage_issue ?? "").toUpperCase(),
+      String(sector.a1_rule_group ?? "").toUpperCase()
+    );
     const scaledPositions = scalePolygonFromApex(sector.positions, visualScale);
     return (
       <Polygon key={sector.id ?? sector.cell_name} positions={scaledPositions} pathOptions={style}
